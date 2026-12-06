@@ -3,6 +3,8 @@ name: Validate Target Sales
 on:
   push:
     branches: [main, 'fix/target-sales-1.4.1', fix/profiles-1101-20261016, 'feature/v1.3.9-b25-stability-performance', 'release/1.4.0-region-account-fixes']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
