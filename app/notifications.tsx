@@ -1,5 +1,7 @@
+import {SafeAreaView} from "react-native-safe-area-context";
+import {theme} from "../lib/theme";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { api, getStoredProfile } from "../lib/backend";
 
@@ -16,14 +18,17 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
 
   const load = useCallback(async () => {
+    setError("");
     try {
       const p = await getStoredProfile();
       if (!p) return router.replace("/");
       const data = await api<Row[]>(`/rest/v1/notifications?select=id,title,body,type,read_at,created_at&user_id=eq.${p.id}&order=created_at.desc&limit=100`);
       setRows(data ?? []);
-    } finally {
+    } catch(e) {setError(e instanceof Error?e.message:"تعذر تحميل الإشعارات");} finally {
       setLoading(false);
     }
   }, [router]);
@@ -31,6 +36,9 @@ export default function NotificationsScreen() {
   useEffect(() => { load(); }, [load]);
 
   const markAllRead = async () => {
+    if(busy)return;
+    setBusy(true);
+    try {
     const p = await getStoredProfile();
     if (!p) return;
     await api(`/rest/v1/notifications?user_id=eq.${p.id}&read_at=is.null`, {
@@ -39,6 +47,7 @@ export default function NotificationsScreen() {
       body: JSON.stringify({ read_at: new Date().toISOString() }),
     });
     await load();
+    } catch(e){setError(e instanceof Error?e.message:"تعذر تحديث الإشعارات");} finally{setBusy(false);}
   };
 
   if (loading) return <SafeAreaView style={[s.page, s.center]}><ActivityIndicator size="large"/></SafeAreaView>;
@@ -47,10 +56,11 @@ export default function NotificationsScreen() {
     <View style={s.header}>
       <Pressable onPress={() => router.back()}><Text style={s.back}>رجوع</Text></Pressable>
       <Text style={s.title}>الإشعارات</Text>
-      <Pressable onPress={markAllRead}><Text style={s.read}>تحديد الكل كمقروء</Text></Pressable>
+      <Pressable disabled={busy} onPress={markAllRead}><Text style={s.read}>تحديد الكل كمقروء</Text></Pressable>
     </View>
     <ScrollView contentContainerStyle={s.content}>
-      {rows.length === 0 && <View style={s.empty}><Text style={s.emptyText}>لا توجد إشعارات حاليًا</Text></View>}
+      {!!error&&<Pressable style={s.card} onPress={load}><Text style={s.body}>{error} — اضغط لإعادة المحاولة</Text></Pressable>}
+      {!error&&rows.length === 0 && <View style={s.empty}><Text style={s.emptyText}>لا توجد إشعارات حاليًا</Text></View>}
       {rows.map((n) => <View key={n.id} style={[s.card, !n.read_at && s.unread]}>
         <View style={s.row}><Text style={s.icon}>{iconFor(n.type)}</Text><View style={{flex:1}}><Text style={s.cardTitle}>{n.title}</Text><Text style={s.body}>{n.body}</Text><Text style={s.time}>{formatDate(n.created_at)}</Text></View></View>
       </View>)}
@@ -71,5 +81,5 @@ function formatDate(v: string) {
 }
 
 const s = StyleSheet.create({
-  page:{flex:1,backgroundColor:"#F4F7FB"},center:{alignItems:"center",justifyContent:"center"},header:{padding:18,flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:8},title:{fontSize:24,fontWeight:"900",color:"#102847"},back:{fontWeight:"900",color:"#1677FF"},read:{fontSize:11,fontWeight:"800",color:"#16A77A"},content:{paddingHorizontal:18,paddingBottom:50},card:{backgroundColor:"#fff",borderRadius:18,padding:15,marginBottom:10,borderWidth:1,borderColor:"#E4E7EC"},unread:{borderColor:"#1677FF",backgroundColor:"#F5F9FF"},row:{flexDirection:"row-reverse",gap:12},icon:{fontSize:22},cardTitle:{textAlign:"right",fontWeight:"900",fontSize:16,color:"#17233C"},body:{textAlign:"right",color:"#475467",marginTop:6,lineHeight:21},time:{textAlign:"right",color:"#98A2B3",fontSize:11,marginTop:8},empty:{backgroundColor:"#fff",padding:28,borderRadius:18},emptyText:{textAlign:"center",color:"#667085",fontWeight:"800"}
+  page:{flex:1,backgroundColor:theme.background},center:{alignItems:"center",justifyContent:"center"},header:{padding:18,flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:8},title:{fontSize:24,fontWeight:"800",color:theme.text},back:{fontWeight:"800",color:theme.link},read:{fontSize:11,fontWeight:"800",color:theme.success},content:{paddingHorizontal:18,paddingBottom:50},card:{backgroundColor:theme.surface,borderRadius:18,padding:15,marginBottom:10,borderWidth:1,borderColor:theme.border},unread:{borderColor:theme.link,backgroundColor:theme.raised},row:{flexDirection:"row-reverse",gap:12},icon:{fontSize:22},cardTitle:{textAlign:"right",fontWeight:"800",fontSize:16,color:theme.text},body:{textAlign:"right",color:theme.muted,marginTop:6,lineHeight:21},time:{textAlign:"right",color:theme.muted,fontSize:11,marginTop:8},empty:{backgroundColor:theme.surface,padding:28,borderRadius:18},emptyText:{textAlign:"center",color:theme.muted,fontWeight:"800"}
 });

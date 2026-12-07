@@ -2,10 +2,10 @@
   "expo": {
     "name": "Target & Sales",
     "slug": "target-sales",
-    "version": "1.4.9",
+    "version": "1.5.0",
     "orientation": "portrait",
     "scheme": "targetsales",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": false,
     "extra": {
       "eas": {
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.targetsales.app",
-      "versionCode": 35,
+      "versionCode": 36,
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",

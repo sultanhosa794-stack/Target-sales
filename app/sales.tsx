@@ -1,8 +1,9 @@
+import {SafeAreaView} from "react-native-safe-area-context";
+import {theme} from "../lib/theme";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -102,7 +103,7 @@ export default function SalesScreen() {
         {locked && <View style={styles.notice}><Text style={styles.noticeText}>المبيعات الحالية مقفلة ولا يمكن تعديلها مرة أخرى.</Text></View>}
 
         <View style={styles.card}>
-          <PackageInput label="باقة 35" points="5 نقاط" value={p35} setValue={setP35} disabled={locked} />
+          <PackageInput label="باقة 35" points="5 نقاط" value={p35} setValue={setP35} disabled={locked || daily.shift_status !== "ended"} />
           <PackageInput label="باقة 58" points="10 نقاط" value={p58} setValue={setP58} disabled={locked} />
           <PackageInput label="باقة 75" points="10 نقاط" value={p75} setValue={setP75} disabled={locked} />
           <PackageInput label="باقة 104" points="12 نقطة" value={p104} setValue={setP104} disabled={locked} />
@@ -126,22 +127,22 @@ export default function SalesScreen() {
 function PackageInput({ label, points, value, setValue, disabled }: { label: string; points: string; value: string; setValue: (v: string) => void; disabled: boolean }) {
   return (
     <View style={styles.inputRow}>
-      <TextInput style={styles.input} value={value} onChangeText={(v) => setValue(v.replace(/[^0-9]/g, ""))} keyboardType="number-pad" textAlign="center" editable={!disabled} maxLength={3} />
+      <TextInput style={styles.input} value={value} onChangeText={(v) => setValue(v.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=1776?1776:1632))).replace(/[^0-9]/g, ""))} keyboardType="number-pad" textAlign="center" editable={!disabled} maxLength={3} />
       <View style={{ flex: 1 }}><Text style={styles.packageLabel}>{label}</Text><Text style={styles.packagePoints}>{points} / شريحة</Text></View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#F4F7FB" }, center: { alignItems: "center", justifyContent: "center" },
+  page: { flex: 1, backgroundColor:theme.background }, center: { alignItems: "center", justifyContent: "center" },
   content: { padding: 20, paddingBottom: 50 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 22 },
-  back: { color: "#16A77A", fontWeight: "900", padding: 10 }, title: { textAlign: "right", fontSize: 26, fontWeight: "900", color: "#17233C" }, date: { textAlign: "right", color: "#8792A1", marginTop: 4 },
-  notice: { backgroundColor: "#FFF4E5", borderRadius: 16, padding: 14, marginBottom: 14 }, noticeText: { textAlign: "right", color: "#9A6700", fontWeight: "800" },
-  card: { backgroundColor: "#fff", borderRadius: 24, padding: 18, gap: 14 },
-  inputRow: { flexDirection: "row", alignItems: "center", gap: 16 }, input: { width: 88, backgroundColor: "#F4F7FB", borderRadius: 14, paddingVertical: 14, fontSize: 20, fontWeight: "900", color: "#17233C", borderWidth: 1, borderColor: "#E4E9F0" },
-  packageLabel: { textAlign: "right", fontSize: 18, fontWeight: "900", color: "#17233C" }, packagePoints: { textAlign: "right", color: "#16A77A", marginTop: 3, fontWeight: "700" },
-  totalCard: { marginTop: 16, backgroundColor: "#17233C", borderRadius: 22, padding: 20, flexDirection: "row-reverse", justifyContent: "space-around" }, totalLabel: { color: "#AEB9C9", textAlign: "center" }, totalValue: { color: "#fff", fontSize: 28, fontWeight: "900", textAlign: "center", marginTop: 5 },
-  error: { color: "#B42318", textAlign: "right", marginTop: 10, fontWeight: "800" }, rule: { textAlign: "right", color: "#667085", marginVertical: 16, lineHeight: 21 },
-  button: { backgroundColor: "#16A77A", borderRadius: 18, paddingVertical: 17, minHeight: 54, justifyContent: "center" }, disabled: { opacity: 0.4 }, buttonText: { color: "#fff", textAlign: "center", fontWeight: "900", fontSize: 17 },
+  back: { color:theme.success, fontWeight:"800", padding: 10 }, title: { textAlign: "right", fontSize: 26, fontWeight:"800", color:theme.text }, date: { textAlign: "right", color:theme.muted, marginTop: 4 },
+  notice: { backgroundColor:theme.raised, borderRadius: 16, padding: 14, marginBottom: 14 }, noticeText: { textAlign: "right", color:theme.warning, fontWeight: "800" },
+  card: { backgroundColor:theme.surface, borderRadius: 24, padding: 18, gap: 14 },
+  inputRow: { flexDirection: "row", alignItems: "center", gap: 16 }, input: { width: 88, backgroundColor:theme.background, borderRadius: 14, paddingVertical: 14, fontSize: 20, fontWeight:"800", color:theme.text, borderWidth: 1, borderColor:theme.border },
+  packageLabel: { textAlign: "right", fontSize: 18, fontWeight:"800", color:theme.text }, packagePoints: { textAlign: "right", color:theme.success, marginTop: 3, fontWeight: "700" },
+  totalCard: { marginTop: 16, backgroundColor:theme.raised, borderRadius: 22, padding: 20, flexDirection: "row-reverse", justifyContent: "space-around" }, totalLabel: { color:theme.muted, textAlign: "center" }, totalValue: { color:theme.text, fontSize: 28, fontWeight:"800", textAlign: "center", marginTop: 5 },
+  error: { color:theme.danger, textAlign: "right", marginTop: 10, fontWeight: "800" }, rule: { textAlign: "right", color:theme.muted, marginVertical: 16, lineHeight: 21 },
+  button: { backgroundColor:theme.accent, borderRadius: 18, paddingVertical: 17, minHeight: 54, justifyContent: "center" }, disabled: { opacity: 0.4 }, buttonText: { color:theme.text, textAlign: "center", fontWeight:"800", fontSize: 17 },
 });

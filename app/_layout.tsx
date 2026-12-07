@@ -1,3 +1,4 @@
+import {theme} from "../lib/theme";
 import { useEffect } from "react";
 import { enablePushRegistrationRetry } from "../lib/notifications";
 import { Stack } from "expo-router";
@@ -7,8 +8,8 @@ export default function RootLayout() {
   useEffect(()=>{enablePushRegistrationRetry()},[]);
   return (
     <>
-      <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false, animation: "fade" }} />
+      <StatusBar style="light" />
+      <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: theme.background } }} />
     </>
   );
 }
