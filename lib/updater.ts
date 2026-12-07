@@ -38,7 +38,7 @@ async function getReleaseInfo(currentVersion: string, currentBuild: number): Pro
     if (!res.ok) return null;
     const payload = await res.json();
     const releases = (Array.isArray(payload) ? payload : [payload]) as GitHubRelease[];
-    const release = releases.map(r=>({r,p:parseTag(r.tag_name)})).filter(x=>x.p).sort((a,b)=>(b.p?.build??0)-(a.p?.build??0))[0]?.r;
+    const release = releases.map(r=>({r,p:parseTag(r.tag_name)})).filter(x=>x.p && x.r.assets?.some(a=>a.name?.endsWith(".apk") && a.browser_download_url?.startsWith("https://"))).sort((a,b)=>(b.p?.build??0)-(a.p?.build??0))[0]?.r;
     if (!release) return null;
     const parsed = parseTag(release.tag_name);
     if (!parsed) return null;
@@ -71,6 +71,7 @@ export async function checkForAppUpdate(): Promise<UpdateInfo> {
   const latestBuild = num(map.get("latest_android_version_code"), currentBuild);
   const rawUrl = map.get("latest_android_apk_url");
   const apkUrl = typeof rawUrl === "string" && rawUrl.startsWith("http") ? rawUrl : null;
+  if(!map.has("latest_android_version_code") || latestBuild<currentBuild) throw new Error("تعذر التحقق من أحدث إصدار. حاول مرة أخرى عند توفر الاتصال.");
   const rawNotes = map.get("latest_update_notes");
   const notes = typeof rawNotes === "string" ? rawNotes : null;
   return {
