@@ -24,6 +24,10 @@ BEGIN
      OR has_table_privilege('authenticated','public.audit_logs','TRUNCATE') THEN
     RAISE EXCEPTION 'authenticated clients must not directly write or truncate audit history';
   END IF;
+  IF has_function_privilege('authenticated','private.log_event(uuid,text,text,text,jsonb,jsonb)','EXECUTE')
+     OR has_function_privilege('anon','private.log_event(uuid,text,text,text,jsonb,jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'clients must not call the privileged audit writer directly';
+  END IF;
 
   IF has_function_privilege('anon','public.submit_my_sales_idempotent(uuid,integer,integer,integer,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'anonymous execution must be denied';

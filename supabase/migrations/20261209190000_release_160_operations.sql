@@ -5,6 +5,7 @@
 -- RPCs write audit rows with server-derived actor IDs.
 revoke all on public.audit_logs from public, anon, authenticated;
 grant select on public.audit_logs to authenticated;
+revoke all on function private.log_event(uuid,text,text,text,jsonb,jsonb) from public, anon, authenticated;
 create or replace function private.reject_audit_log_mutation()
 returns trigger
 language plpgsql

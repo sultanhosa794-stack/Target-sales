@@ -6,6 +6,7 @@ const db=new PGlite();
 const setup=[
  "create role anon; create role authenticated; create role service_role;",
  "create schema private;",
+ "create function private.log_event(uuid,text,text,text,jsonb,jsonb) returns void language plpgsql security definer as $$ begin return; end $$;",
  "create table public.profiles(id uuid primary key,full_name text,role text,active boolean default true);",
  "create function public.current_profile_id() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;",
  "create function public.current_profile_role() returns text language sql stable as $$ select role from public.profiles where id=public.current_profile_id() $$;",
@@ -36,6 +37,7 @@ try{
  assert.equal((await db.query("select count(*)::int n from public.sales_submission_requests")).rows[0].n,1);
  await assert.rejects(()=>db.query("select public.submit_my_sales_idempotent('20000000-0000-4000-8000-000000000001',9,0,0,0)"),/idempotency_key_reused/);
  await assert.rejects(()=>db.query("update public.audit_logs set action='tampered'"),/audit_log_is_append_only/);
+ await assert.rejects(()=>db.query("delete from public.audit_logs where action='test_seed'"),/audit_log_is_append_only/);
 
  await db.exec("select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false)");
  const rows='[{"employee_id":"00000000-0000-4000-8000-000000000002","employee_name":"Employee","total_points":250,"total_units":12,"attended_days":10,"absent_days":1,"reported_percent":25.5}]';
