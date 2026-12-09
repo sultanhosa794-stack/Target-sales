@@ -20,6 +20,8 @@ jobs:
         run: npm install
       - name: TypeScript check
         run: npm run typecheck
+      - name: Test additive 1.6.0 migration and invariants
+        run: npm run test:release-migration
       - name: Test official SIM report aggregation
         run: |
           npx tsc lib/officialSimReports.ts --target ES2020 --module commonjs --skipLibCheck --outDir /tmp/sim-report-test
