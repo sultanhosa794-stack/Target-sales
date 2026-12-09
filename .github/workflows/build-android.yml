@@ -1,3 +1,4 @@
+# Official APK publication runs on main; pull-request builds only validate the signed candidate.
 name: Build Android Standalone APK
 
 on:
