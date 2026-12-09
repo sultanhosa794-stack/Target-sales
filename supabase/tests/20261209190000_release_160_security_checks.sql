@@ -18,6 +18,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='audit_logs' AND cmd IN ('UPDATE','DELETE','ALL')) THEN
     RAISE EXCEPTION 'audit table has a client mutation policy';
   END IF;
+  IF has_table_privilege('authenticated','public.audit_logs','INSERT')
+     OR has_table_privilege('authenticated','public.audit_logs','UPDATE')
+     OR has_table_privilege('authenticated','public.audit_logs','DELETE')
+     OR has_table_privilege('authenticated','public.audit_logs','TRUNCATE') THEN
+    RAISE EXCEPTION 'authenticated clients must not directly write or truncate audit history';
+  END IF;
 
   IF has_function_privilege('anon','public.submit_my_sales_idempotent(uuid,integer,integer,integer,integer)','EXECUTE') THEN
     RAISE EXCEPTION 'anonymous execution must be denied';

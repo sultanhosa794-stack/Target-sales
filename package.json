@@ -5,8 +5,8 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test:release-migration": "node scripts/test-release-migration.mjs"
   },
@@ -39,6 +39,6 @@
   "overrides": {
     "decode-uri-component": "^0.5.1",
     "postcss": "^8.5.34",
-    "tar": "^8.1.6"
+    "tar": "^7.5.24"
   }
 }
