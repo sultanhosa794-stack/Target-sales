@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { api, businessDate, getStoredProfile } from "../lib/backend";
+import {clearSalesDraft,getSalesDraft,newSalesRequestId,SalesDraft,saveSalesDraft} from "../lib/salesDrafts";
 
 type Daily = {
   package_35?: number | null;
@@ -35,19 +36,22 @@ export default function SalesScreen() {
   const [daily, setDaily] = useState<Daily>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [draft,setDraft]=useState<SalesDraft|null>(null);
+  const [employeeId,setEmployeeId]=useState<string|null>(null);
 
   useEffect(() => {
     (async () => {
       try {
         const profile = await getStoredProfile();
         if (!profile) return router.replace("/");
+        setEmployeeId(profile.id);
+        const saved=await getSalesDraft(profile.id,businessDate());
         const rows = await api<Daily[]>(`/rest/v1/daily_operations?select=package_35,package_58,package_75,package_104,sales_status,revision_count,shift_status&employee_id=eq.${profile.id}&work_date=eq.${businessDate()}&limit=1`);
         const d = rows?.[0] ?? {};
         setDaily(d);
-        setP35(String(d.package_35 ?? 0));
-        setP58(String(d.package_58 ?? 0));
-        setP75(String(d.package_75 ?? 0));
-        setP104(String(d.package_104 ?? 0));
+        setDraft(saved);
+        const values=saved?.payload??{p35:d.package_35??0,p58:d.package_58??0,p75:d.package_75??0,p104:d.package_104??0};
+        setP35(String(values.p35));setP58(String(values.p58));setP75(String(values.p75));setP104(String(values.p104));
       } catch (e) {
         Alert.alert("خطأ", e instanceof Error ? e.message : "تعذر تحميل المبيعات");
       } finally {
@@ -75,15 +79,21 @@ export default function SalesScreen() {
     if (locked) return Alert.alert("المبيعات مقفلة", "تم استهلاك التعديل المسموح أو اعتماد المبيعات.");
     setSaving(true);
     try {
-      const result = await api<any>("/rest/v1/rpc/submit_my_sales", {
+      const requestId=draft?.requestId??newSalesRequestId();
+      const result = await api<any>("/rest/v1/rpc/submit_my_sales_idempotent", {
         method: "POST",
-        body: JSON.stringify({ p35: nums.p35, p58: nums.p58, p75: nums.p75, p104: nums.p104 }),
+        body: JSON.stringify({ p_request_id:requestId,p35: nums.p35, p58: nums.p58, p75: nums.p75, p104: nums.p104 }),
       });
+      if(employeeId)await clearSalesDraft(employeeId,businessDate());
       Alert.alert("تم الحفظ", `الإجمالي ${result?.total_units ?? totalUnits} شريحة — ${result?.total_points ?? totalPoints} نقطة`, [
         { text: "تمام", onPress: () => router.replace("/home") },
       ]);
     } catch (e) {
-      Alert.alert("تعذر حفظ المبيعات", e instanceof Error ? e.message : "حاول مرة أخرى");
+      const networkFailure=e instanceof TypeError||((e instanceof Error)&&/network request failed|failed to fetch|networkerror|HTTP 50[234]:/i.test(e.message));
+      if(networkFailure&&employeeId&&daily.shift_status==="ended"){
+        try{const saved=await saveSalesDraft(employeeId,businessDate(),nums,draft?.requestId);setDraft(saved);Alert.alert("حُفظت مسودة محلية","تعذر الاتصال. احتفظنا بالبيانات على هذا الحساب والجهاز؛ أعد الإرسال بعد عودة الاتصال.");}
+        catch{Alert.alert("تعذر حفظ المسودة","لم نتمكن من حفظها على الجهاز. لا تغلق الصفحة حتى يعود الاتصال.");}
+      }else Alert.alert("تعذر حفظ المبيعات", e instanceof Error ? e.message : "حاول مرة أخرى");
     } finally {
       setSaving(false);
     }
@@ -103,11 +113,12 @@ export default function SalesScreen() {
         {locked && <View style={styles.notice}><Text style={styles.noticeText}>المبيعات الحالية مقفلة ولا يمكن تعديلها مرة أخرى.</Text></View>}
 
         <View style={styles.card}>
-          <PackageInput label="باقة 35" points="5 نقاط" value={p35} setValue={setP35} disabled={locked || daily.shift_status !== "ended"} />
-          <PackageInput label="باقة 58" points="10 نقاط" value={p58} setValue={setP58} disabled={locked} />
-          <PackageInput label="باقة 75" points="10 نقاط" value={p75} setValue={setP75} disabled={locked} />
-          <PackageInput label="باقة 104" points="12 نقطة" value={p104} setValue={setP104} disabled={locked} />
+          <PackageInput label="باقة 35" points="5 نقاط" value={p35} setValue={setP35} disabled={locked || daily.shift_status !== "ended" || !!draft} />
+          <PackageInput label="باقة 58" points="10 نقاط" value={p58} setValue={setP58} disabled={locked || daily.shift_status !== "ended" || !!draft} />
+          <PackageInput label="باقة 75" points="10 نقاط" value={p75} setValue={setP75} disabled={locked || daily.shift_status !== "ended" || !!draft} />
+          <PackageInput label="باقة 104" points="12 نقطة" value={p104} setValue={setP104} disabled={locked || daily.shift_status !== "ended" || !!draft} />
         </View>
+        {draft&&<View style={styles.notice}><Text style={styles.noticeText}>مسودة غير متزامنة لهذا الحساب • {draft.createdAt.slice(0,16).replace("T"," ")} • ستتم إعادة المحاولة بنفس المعرّف لمنع التكرار.</Text></View>}
 
         <View style={styles.totalCard}>
           <View><Text style={styles.totalLabel}>إجمالي النقاط</Text><Text style={styles.totalValue}>{totalPoints}</Text></View>

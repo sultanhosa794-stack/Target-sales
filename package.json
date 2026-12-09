@@ -1,13 +1,14 @@
 {
   "name": "target-sales",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:release-migration": "node scripts/test-release-migration.mjs"
   },
   "dependencies": {
     "expo": "~54.0.0",
@@ -15,18 +16,27 @@
     "expo-constants": "~18.0.14",
     "expo-file-system": "~19.0.24",
     "expo-intent-launcher": "~13.0.8",
+    "expo-linking": "~8.0.12",
     "expo-location": "~19.0.7",
     "expo-notifications": "~0.32.17",
+    "expo-print": "~15.0.8",
     "expo-router": "~6.0.0",
     "expo-secure-store": "~15.0.7",
+    "expo-sharing": "~14.0.8",
     "expo-status-bar": "~3.0.0",
     "react": "19.1.0",
-    "react-native": "0.81.0",
+    "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0",
     "react-native-screens": "~4.16.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/react": "~19.1.0",
     "typescript": "~5.9.0"
+  },
+  "overrides": {
+    "decode-uri-component": "^0.5.1",
+    "postcss": "^8.5.34",
+    "tar": "^8.1.6"
   }
 }
