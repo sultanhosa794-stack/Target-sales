@@ -2,7 +2,7 @@ name: Validate Target Sales
 
 on:
   push:
-    branches: [main, 'fix/target-sales-1.4.1', fix/profiles-1101-20261016, 'feature/v1.3.9-b25-stability-performance', 'release/1.4.0-region-account-fixes']
+    branches: [main, 'fix/target-sales-1.4.1', fix/profiles-1101-20261016, 'feature/v1.3.9-b25-stability-performance', 'release/1.4.0-region-account-fixes', 'release/1.6.0']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,6 +20,8 @@ jobs:
         run: npm install
       - name: TypeScript check
         run: npm run typecheck
+      - name: Test additive 1.6.0 migration and invariants
+        run: npm run test:release-migration
       - name: Test official SIM report aggregation
         run: |
           npx tsc lib/officialSimReports.ts --target ES2020 --module commonjs --skipLibCheck --outDir /tmp/sim-report-test

@@ -8,11 +8,23 @@ on:
       - fix/target-sales-1.4.1
       - update/admin-daily-sales-employees
       - release/1.4.0-region-account-fixes
+      - release/1.6.0
     paths:
       - "app/**"
       - "lib/**"
       - "assets/**"
       - "package.json"
+      - "app.json"
+      - "eas.json"
+      - ".github/workflows/build-android.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "lib/**"
+      - "assets/**"
+      - "package.json"
+      - "package-lock.json"
       - "app.json"
       - "eas.json"
       - ".github/workflows/build-android.yml"

@@ -1,9 +1,10 @@
 import {SafeAreaView} from "react-native-safe-area-context";
 import {theme} from "../lib/theme";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { api, getStoredProfile } from "../lib/backend";
+import {cancelShiftReminders,scheduleEveningShiftReminders} from "../lib/notifications";
 
 type Row = {
   id: string;
@@ -20,18 +21,30 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const [shiftReminders,setShiftReminders]=useState(true);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const p = await getStoredProfile();
       if (!p) return router.replace("/");
-      const data = await api<Row[]>(`/rest/v1/notifications?select=id,title,body,type,read_at,created_at&user_id=eq.${p.id}&order=created_at.desc&limit=100`);
-      setRows(data ?? []);
+      const [data,prefs] = await Promise.all([
+        api<Row[]>(`/rest/v1/notifications?select=id,title,body,type,read_at,created_at&user_id=eq.${p.id}&order=created_at.desc&limit=100`),
+        api<{shift_reminders:boolean}[]>(`/rest/v1/notification_preferences?select=shift_reminders&user_id=eq.${p.id}&limit=1`)
+      ]);
+      setRows(data ?? []);setShiftReminders(prefs?.[0]?.shift_reminders??true);
     } catch(e) {setError(e instanceof Error?e.message:"تعذر تحميل الإشعارات");} finally {
       setLoading(false);
     }
   }, [router]);
+
+  const toggleReminders=async(value:boolean)=>{
+    if(busy)return;setBusy(true);
+    try{const p=await getStoredProfile();if(!p)return;
+      await api(`/rest/v1/notification_preferences?on_conflict=user_id`,{method:"POST",body:JSON.stringify({user_id:p.id,shift_reminders:value})},"resolution=merge-duplicates,return=minimal");
+      setShiftReminders(value);if(value)await scheduleEveningShiftReminders();else await cancelShiftReminders();
+    }catch(e){setError(e instanceof Error?e.message:"تعذر حفظ تفضيل التنبيه")}finally{setBusy(false)}
+  };
 
   useEffect(() => { load(); }, [load]);
 
@@ -59,6 +72,7 @@ export default function NotificationsScreen() {
       <Pressable disabled={busy} onPress={markAllRead}><Text style={s.read}>تحديد الكل كمقروء</Text></Pressable>
     </View>
     <ScrollView contentContainerStyle={s.content}>
+      <View style={s.card}><View style={s.row}><Switch value={shiftReminders} disabled={busy} onValueChange={toggleReminders}/><View style={{flex:1}}><Text style={s.cardTitle}>تذكير بداية الشفت</Text><Text style={s.body}>يُجدول فقط لموظف لديه موقع عمل اليوم ولم يبدأ شفته، ويتوقف عند بدء الشفت.</Text></View></View></View>
       {!!error&&<Pressable style={s.card} onPress={load}><Text style={s.body}>{error} — اضغط لإعادة المحاولة</Text></Pressable>}
       {!error&&rows.length === 0 && <View style={s.empty}><Text style={s.emptyText}>لا توجد إشعارات حاليًا</Text></View>}
       {rows.map((n) => <View key={n.id} style={[s.card, !n.read_at && s.unread]}>
@@ -81,5 +95,5 @@ function formatDate(v: string) {
 }
 
 const s = StyleSheet.create({
-  page:{flex:1,backgroundColor:theme.background},center:{alignItems:"center",justifyContent:"center"},header:{padding:18,flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:8},title:{fontSize:24,fontWeight:"800",color:theme.text},back:{fontWeight:"800",color:theme.link},read:{fontSize:11,fontWeight:"800",color:theme.success},content:{paddingHorizontal:18,paddingBottom:50},card:{backgroundColor:theme.surface,borderRadius:18,padding:15,marginBottom:10,borderWidth:1,borderColor:theme.border},unread:{borderColor:theme.link,backgroundColor:theme.raised},row:{flexDirection:"row-reverse",gap:12},icon:{fontSize:22},cardTitle:{textAlign:"right",fontWeight:"800",fontSize:16,color:theme.text},body:{textAlign:"right",color:theme.muted,marginTop:6,lineHeight:21},time:{textAlign:"right",color:theme.muted,fontSize:11,marginTop:8},empty:{backgroundColor:theme.surface,padding:28,borderRadius:18},emptyText:{textAlign:"center",color:theme.muted,fontWeight:"800"}
+  page:{flex:1,backgroundColor:theme.background},center:{alignItems:"center",justifyContent:"center"},header:{padding:18,flexDirection:"row-reverse",alignItems:"center",justifyContent:"space-between",gap:8},title:{fontSize:24,fontWeight:"800",color:theme.text},back:{fontWeight:"800",color:theme.link},read:{fontSize:11,fontWeight:"800",color:theme.success},content:{paddingHorizontal:18,paddingBottom:50},card:{backgroundColor:theme.surface,borderRadius:18,padding:15,marginBottom:10,borderWidth:1,borderColor:theme.border},unread:{borderColor:theme.link,backgroundColor:theme.raised},row:{flexDirection:"row-reverse",gap:12,alignItems:"center"},icon:{fontSize:22},cardTitle:{textAlign:"right",fontWeight:"800",fontSize:16,color:theme.text},body:{textAlign:"right",color:theme.muted,marginTop:6,lineHeight:21},time:{textAlign:"right",color:theme.muted,fontSize:11,marginTop:8},empty:{backgroundColor:theme.surface,padding:28,borderRadius:18},emptyText:{textAlign:"center",color:theme.muted,fontWeight:"800"}
 });

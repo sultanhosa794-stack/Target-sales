@@ -1,0 +1,7 @@
+node_modules/
+.expo/
+android/
+ios/
+google-services.json
+Target-Sales.apk
+coverage/
