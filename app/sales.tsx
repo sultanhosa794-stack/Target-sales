@@ -78,8 +78,10 @@ export default function SalesScreen() {
     if (invalid) return Alert.alert("راجع الأعداد", "كل باقة من 0 إلى 100، وإجمالي الشرائح لا يتجاوز 100.");
     if (locked) return Alert.alert("المبيعات مقفلة", "تم استهلاك التعديل المسموح أو اعتماد المبيعات.");
     setSaving(true);
+    let persistedThisAttempt=false;
     try {
       const requestId=draft?.requestId??newSalesRequestId();
+      if(employeeId&&!draft){const pending=await saveSalesDraft(employeeId,businessDate(),nums,requestId);setDraft(pending);persistedThisAttempt=true;}
       const result = await api<any>("/rest/v1/rpc/submit_my_sales_idempotent", {
         method: "POST",
         body: JSON.stringify({ p_request_id:requestId,p35: nums.p35, p58: nums.p58, p75: nums.p75, p104: nums.p104 }),
@@ -89,11 +91,13 @@ export default function SalesScreen() {
         { text: "تمام", onPress: () => router.replace("/home") },
       ]);
     } catch (e) {
-      const networkFailure=e instanceof TypeError||((e instanceof Error)&&/network request failed|failed to fetch|networkerror|HTTP 50[234]:/i.test(e.message));
+      const networkFailure=e instanceof TypeError||((e instanceof Error)&&/network request failed|failed to fetch|networkerror|HTTP 5\d\d:/i.test(e.message));
       if(networkFailure&&employeeId&&daily.shift_status==="ended"){
-        try{const saved=await saveSalesDraft(employeeId,businessDate(),nums,draft?.requestId);setDraft(saved);Alert.alert("حُفظت مسودة محلية","تعذر الاتصال. احتفظنا بالبيانات على هذا الحساب والجهاز؛ أعد الإرسال بعد عودة الاتصال.");}
-        catch{Alert.alert("تعذر حفظ المسودة","لم نتمكن من حفظها على الجهاز. لا تغلق الصفحة حتى يعود الاتصال.");}
-      }else Alert.alert("تعذر حفظ المبيعات", e instanceof Error ? e.message : "حاول مرة أخرى");
+        Alert.alert("حُفظت مسودة محلية","تعذر الاتصال. احتفظنا بالبيانات على هذا الحساب والجهاز؛ أعد الإرسال بعد عودة الاتصال.");
+      }else {
+        if(persistedThisAttempt&&employeeId){await clearSalesDraft(employeeId,businessDate()).catch(()=>undefined);setDraft(null);}
+        Alert.alert("تعذر حفظ المبيعات", e instanceof Error ? e.message : "حاول مرة أخرى");
+      }
     } finally {
       setSaving(false);
     }
@@ -128,7 +132,7 @@ export default function SalesScreen() {
 
         <Text style={styles.rule}>يسمح بتعديل واحد فقط بعد الإدخال الأول، وبعد التعديل تصبح القيمة نهائية.</Text>
         <TouchableOpacity disabled={saving || invalid || locked || daily.shift_status !== "ended"} style={[styles.button, (saving || invalid || locked || daily.shift_status !== "ended") && styles.disabled]} onPress={submit}>
-          {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{daily.sales_status ? "حفظ التعديل النهائي" : "إرسال المبيعات"}</Text>}
+          {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{draft ? "إعادة مزامنة المسودة" : daily.sales_status ? "حفظ التعديل النهائي" : "إرسال المبيعات"}</Text>}
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
