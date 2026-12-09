@@ -17,6 +17,17 @@ on:
       - "app.json"
       - "eas.json"
       - ".github/workflows/build-android.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "lib/**"
+      - "assets/**"
+      - "package.json"
+      - "package-lock.json"
+      - "app.json"
+      - "eas.json"
+      - ".github/workflows/build-android.yml"
 
 permissions:
   contents: write
