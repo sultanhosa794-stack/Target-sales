@@ -6,7 +6,7 @@ import {checkForAppUpdate} from "./updater";
 import {getPushRegistrationError} from "./notifications";
 
 type Health={open_shifts:number;stale_open_shifts:number;pending_sales:number;last_audit_at:string|null;checked_at:string};
-type Audit={id:number;actor_id:string|null;action:string;entity_type:string|null;entity_id:string|null;created_at:string};
+type Audit = {id:number; created_at:string; action_label:string; actor_name:string|null; employee_name:string|null};
 type AppVersion={employee_id:string;app_version:string;build_version:string;platform:string;updated_at:string};
 type Employee={id:string;full_name:string};
 const PROJECT_ID="feeaekqyqtttpuajmcob";
@@ -16,7 +16,7 @@ export default function AdminSystemCenter({employees}:{employees:Employee[]}){
  const load=useCallback(async()=>{setLoading(true);setError("");try{
   const [h,a,v]=await Promise.all([
    api<Health>("/rest/v1/rpc/admin_system_health_snapshot",{method:"POST",body:"{}"}),
-   api<Audit[]>("/rest/v1/audit_logs?select=id,actor_id,action,entity_type,entity_id,created_at&order=created_at.desc&limit=30"),
+   api<Audit[]>("/rest/v1/admin_audit_display?select=id,actor_name,employee_name,action_label,created_at&order=created_at.desc,id.desc&limit=30"),
    api<AppVersion[]>("/rest/v1/device_app_versions?select=employee_id,app_version,build_version,platform,updated_at&order=updated_at.desc&limit=100")
   ]);setHealth(h);setAudit(a??[]);setVersions(v??[]);
   setPushStatus(getPushRegistrationError()??"لا توجد أخطاء تسجيل مسجلة");
@@ -31,7 +31,9 @@ export default function AdminSystemCenter({employees}:{employees:Employee[]}){
    <Card><Text style={s.heading}>حالة التشغيل</Text><Stat label="شفتات مفتوحة" value={health.open_shifts}/><Stat label="شفتات مفتوحة من يوم سابق" value={health.stale_open_shifts}/><Stat label="مبيعات بانتظار المراجعة" value={health.pending_sales}/><Text style={s.muted}>آخر حدث تدقيق: {formatDate(health.last_audit_at)}</Text></Card>
    <Card><Text style={s.heading}>النسخ الاحتياطية</Text><Text style={s.muted}>حالة النسخ ومدة الاحتفاظ يحددها اشتراك Supabase. راجع صفحة النسخ الاحتياطية في لوحة المشروع. اختبار الاستعادة يجب أن يكون على قاعدة منفصلة.</Text><Button title="فتح النسخ الاحتياطية في Supabase" onPress={backup}/></Card>
    <Card><Text style={s.heading}>إصدارات الأجهزة المسجلة</Text>{versions.length===0?<Text style={s.muted}>لم تسجل أجهزة نسخ التطبيق بعد.</Text>:versions.map((v,i)=><View key={v.employee_id+"-"+i} style={s.row}><Text style={s.muted}>{formatDate(v.updated_at)}</Text><Text style={s.value}>{employees.find(e=>e.id===v.employee_id)?.full_name??"موظف"} • {v.app_version} ({v.build_version}) • {v.platform}</Text></View>)}</Card>
-   <Card><Text style={s.heading}>سجل التدقيق الإداري • آخر 30 حدثاً</Text>{audit.length===0?<Text style={s.muted}>لا توجد أحداث مسجلة حتى الآن.</Text>:audit.map(row=><View key={row.id} style={s.row}><Text style={s.muted}>{formatDate(row.created_at)}</Text><Text style={s.value}>{row.action} • {row.entity_type??"سجل"} • المسؤول {row.actor_id??"غير متاح"}</Text></View>)}</Card>
+   <Card><Text style={s.heading}>سجل التدقيق الإداري • آخر 30 حدثاً</Text>{audit.length===0?<Text style={s.muted}>لا توجد أحداث مسجلة حتى الآن.</Text>:audit.map(row=><View key={row.id} style={s.row}><Text style={s.muted}>{formatDate(row.created_at)}</Text><Text style={s.value}>{row.action_label}</Text>
+     <Text style={s.value}>نفّذ العملية: {row.actor_name ?? "الاسم غير متاح"}</Text>
+     <Text style={s.value}>الموظف المعني: {row.employee_name ?? "الاسم غير متاح"}</Text></View>)}</Card>
   </>}
  </ScrollView>
 }
