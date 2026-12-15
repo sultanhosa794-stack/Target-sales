@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+const source=fs.readFileSync(new URL("../lib/monthlySummary.ts",import.meta.url),"utf8");
+const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.ESNext}}).outputText;
+const {monthlySummary,reportCoverage}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+const official={total_points:1000,total_units:100,attended_days:10,absent_days:1,reported_percent:83,report_source:"company_report_v14_through_2026-12-14"};
+const rows=[{work_date:"2026-12-14",shift_status:"ended",total_units:10,total_points:100,sales_status:"submitted"},{work_date:"2026-12-15",shift_status:"ended",total_units:20,total_points:200,sales_status:"submitted"},{work_date:"2026-12-16",shift_status:"ended",total_units:5,total_points:50,sales_status:"submitted"}];
+const a=monthlySummary(rows,official,120,"2026-12-15");assert.deepEqual([a.units,a.points,a.present,a.absent,a.percent],[120,1200,11,1,91]);
+const b=monthlySummary(rows,{...official,total_units:120,total_points:1200,attended_days:11,reported_percent:91,report_source:"company_report_through_2026-12-15"},120,"2026-12-15");assert.deepEqual([b.units,b.points,b.present,b.percent],[120,1200,11,91]);
+assert.equal(monthlySummary(rows,undefined,120,"2026-12-15").units,30);
+assert.equal(monthlySummary(rows,{...official,report_source:"company_report"},120,"2026-12-15").unknownCoverage,true);
+assert.equal(monthlySummary(rows,{...official,report_source:"company_report"},120,"2026-12-15").units,100);
+assert.equal(monthlySummary([...rows,{work_date:"2026-12-15",sales_status:"rejected",total_units:999,total_points:999}],official,120,"2026-12-15").units,120);
+assert.equal(reportCoverage("company_report_through_2026-02-31"),null);
+assert.equal(monthlySummary(rows,official,120,"2026-12-14").percent,83);
+assert.equal(monthlySummary(rows,official,120,"2026-12-16").units,125);
+console.log("Monthly report regression tests passed");
