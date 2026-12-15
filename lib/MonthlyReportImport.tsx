@@ -1,6 +1,6 @@
 import {useMemo,useState} from "react";
 import {ActivityIndicator,Alert,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
-import {api} from "./backend";
+import {api,businessDate} from "./backend";
 import {theme} from "./theme";
 
 type Employee={id:string;full_name:string};
@@ -9,7 +9,7 @@ type ImportRow=Current&{employee_name:string;line:number};
 const normalize=(s:string)=>s.trim().replace(/\s+/g," ").toLocaleLowerCase("ar");
 const digits=(s:string)=>s.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c.charCodeAt(0)>=1776?1776:1632)));
 export default function MonthlyReportImport({employees,current,year,month,onImported}:{employees:Employee[];current:Current[];year:number;month:number;onImported:()=>void}){
- const [source,setSource]=useState(""),[busy,setBusy]=useState(false);
+ const [source,setSource]=useState(""),[busy,setBusy]=useState(false),[coverage,setCoverage]=useState("");
  const parsed=useMemo(()=>{const byName=new Map<string,Employee[]>();employees.forEach(e=>{const k=normalize(e.full_name);byName.set(k,[...(byName.get(k)??[]),e])});
   const actual=new Map(current.map(r=>[r.employee_id,r]));const lines=source.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const rows:ImportRow[]=[],errors:string[]=[];const seen=new Set<string>();
@@ -26,9 +26,12 @@ export default function MonthlyReportImport({employees,current,year,month,onImpo
  },[source,employees,current]);
  const approve=()=>{if(!parsed.rows.length||parsed.errors.some(x=>!x.includes("لا توجد بيانات تطبيق")))return Alert.alert("راجع الملف","عالج الأسماء أو القيم المكررة قبل الاعتماد.");
   const period=year+"-"+String(month).padStart(2,"0");
-  Alert.alert("اعتماد تقرير الشركة","سيتم استبدال ملخص الشهر "+period+" لـ "+parsed.rows.length+" موظفاً. الباقات الأساسية مستبعدة: أدخل الشرائح المدفوعة فقط.",[{text:"إلغاء",style:"cancel"},{text:"اعتماد",onPress:async()=>{setBusy(true);try{const result=await api<{duplicate:boolean;row_count:number}>("/rest/v1/rpc/approve_monthly_report_import",{method:"POST",body:JSON.stringify({p_year:year,p_month:month,p_rows:parsed.rows.map(({line,...row})=>row)})});Alert.alert(result.duplicate?"تم منع الاستيراد المكرر":"تم اعتماد التقرير",result.duplicate?"هذا التقرير سبق اعتماده دون تغيير البيانات.":"تم تحديث "+result.row_count+" سجلات.");setSource("");if(!result.duplicate)onImported();}catch(e){Alert.alert("تعذر اعتماد التقرير",e instanceof Error?e.message:"حاول مرة أخرى")}finally{setBusy(false)}}}]);
+  const cutoff=digits(coverage.trim()),d=new Date(cutoff+"T00:00:00Z");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(cutoff)||!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==cutoff||cutoff.slice(0,7)!==period||cutoff>businessDate())return Alert.alert("تاريخ التقرير غير صحيح","أدخل آخر يوم يغطيه تقرير الشركة ضمن الشهر المحدد، وليس تاريخ استلامه.");
+  Alert.alert("اعتماد تقرير الشركة", "سيتم اعتماد التقرير حتى "+cutoff+" لـ "+parsed.rows.length+" موظفاً. الباقات الأساسية مستبعدة: أدخل الشرائح المدفوعة فقط.",[{text:"إلغاء",style:"cancel"},{text:"اعتماد",onPress:async()=>{setBusy(true);try{const result=await api<{duplicate:boolean;row_count:number}>("/rest/v1/rpc/approve_monthly_report_import",{method:"POST",body:JSON.stringify({p_year:year,p_month:month,p_rows:parsed.rows.map(({line,...row})=>({...row,coverage_end:cutoff}))})});Alert.alert(result.duplicate?"تم منع الاستيراد المكرر":"تم اعتماد التقرير",result.duplicate?"هذا التقرير سبق اعتماده دون تغيير البيانات.":"تم تحديث "+result.row_count+" سجلات.");setSource("");if(!result.duplicate)onImported();}catch(e){Alert.alert("تعذر اعتماد التقرير",e instanceof Error?e.message:"حاول مرة أخرى")}finally{setBusy(false)}}}]);
  };
  return <View style={s.card}><Text style={s.title}>مطابقة تقرير الشركة</Text><Text style={s.help}>ألصق صفاً لكل موظف بالترتيب: الاسم، النقاط، الشرائح المدفوعة، أيام الحضور، أيام الغياب، النسبة. استخدم فاصلة جدولة أو فاصلة عادية. الباقات الأساسية لا تدخلها ضمن الشرائح.</Text>
+  <Text style={s.help}>آخر يوم يغطيه تقرير الشركة (إلزامي)</Text><TextInput value={coverage} onChangeText={setCoverage} placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} textAlign="right" style={[s.input,{minHeight:44}]}/>
   <TextInput multiline value={source} onChangeText={setSource} placeholder="الاسم،النقاط،الشرائح المدفوعة،الحضور،الغياب،النسبة" placeholderTextColor={theme.muted} textAlign="right" style={s.input}/>
   {parsed.errors.map((e,i)=><Text key={i} style={s.error}>{e}</Text>)}
   <ScrollView nestedScrollEnabled style={{maxHeight:360}}>{parsed.rows.map(r=>{const a=parsed.actual.get(r.employee_id);return <View key={r.employee_id} style={s.row}><Text style={s.name}>{r.employee_name}</Text><Text style={s.help}>الشركة: {r.total_points} نقطة • {r.total_units} شريحة • حضور {r.attended_days} • غياب {r.absent_days} • {r.reported_percent}%</Text><Text style={s.help}>التطبيق: {a?a.total_points+" نقطة • "+a.total_units+" شريحة • حضور "+a.attended_days+" • غياب "+a.absent_days+" • "+a.reported_percent+"%":"لا توجد مقارنة"}{a?" • الفرق "+(r.total_points-a.total_points)+" نقطة / "+(r.total_units-a.total_units)+" شريحة":""}</Text></View>})}</ScrollView>

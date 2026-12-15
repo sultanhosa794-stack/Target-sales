@@ -1,6 +1,6 @@
 {
   "name": "target-sales",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test:release-migration": "node scripts/test-release-migration.mjs"
+    "test:release-migration": "node scripts/test-release-migration.mjs",
+    "test:monthly-summary": "node scripts/test-monthly-summary.mjs"
   },
   "dependencies": {
     "expo": "~54.0.0",
