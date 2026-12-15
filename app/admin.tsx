@@ -9,12 +9,13 @@ import {prepareNotifications} from "../lib/notifications";
 import AdminSystemCenter from "../lib/AdminSystemCenter";
 import MonthlyReportImport from "../lib/MonthlyReportImport";
 import ReportExport from "../lib/ReportExport";
+import {monthlySummary} from "../lib/monthlySummary";
 
 type Employee={id:string;full_name:string;username:string;active?:boolean};
-type Daily={employee_id:string;work_date?:string|null;shift_status?:string|null;assigned_location?:string|null;start_location_name?:string|null;started_at?:string|null;ended_at?:string|null;total_units?:number|null;total_points?:number|null;package_35?:number|null;package_58?:number|null;package_75?:number|null;package_104?:number|null};
+type Daily={employee_id:string;sales_status?:string|null;work_date?:string|null;shift_status?:string|null;assigned_location?:string|null;start_location_name?:string|null;started_at?:string|null;ended_at?:string|null;total_units?:number|null;total_points?:number|null;package_35?:number|null;package_58?:number|null;package_75?:number|null;package_104?:number|null};
 type Monthly={employee_id:string;attended_days?:number|null;total_points?:number|null;eligible_target_points?:number|null};
 type MonthlyTarget={monthly_points:number};
-type MonthlyOverride={employee_id:string;employee_name:string;total_points:number;total_units:number;attended_days:number;absent_days:number;reported_percent:number};
+type MonthlyOverride={employee_id:string;employee_name:string;total_points:number;total_units:number;attended_days:number;absent_days:number;reported_percent:number;report_source?:string|null};
 type Device={id:string;employee_id:string;active?:boolean|null};
 type Request={id:string;employee_id:string;status:string;requested_at?:string|null};
 type Location={id:string;name:string;latitude:number;longitude:number;radius_m:number;active:boolean};
@@ -59,9 +60,9 @@ export default function Admin(){
     return (ops??[]).map(row=>({...row,start_location_name:actualByEmployee.get(row.employee_id)??null}));
    },apply:v=>setDaily(v??[])});
    if(["daily","dashboard","absence"].includes(section))tasks.push({label:"الشفت والمبيعات اليومية",run:()=>api<Daily[]>(`/rest/v1/daily_operations?select=*&work_date=eq.${date}`),apply:v=>setDaily(v??[])});
-   if(section==="monthly")tasks.push({label:"تفاصيل الشهر",run:()=>api<Daily[]>(`/rest/v1/daily_operations?select=employee_id,work_date,shift_status,total_units,total_points&work_date=gte.${mo.start}&work_date=lte.${mo.end}`),apply:v=>setMonthOps(v??[])});
+   if(section==="monthly")tasks.push({label:"تفاصيل الشهر",run:()=>api<Daily[]>(`/rest/v1/daily_operations?select=employee_id,work_date,shift_status,total_units,total_points,sales_status&work_date=gte.${mo.start}&work_date=lte.${mo.end}`),apply:v=>setMonthOps(v??[])});
    if(section==="monthly")tasks.push({label:"الهدف الشهري",run:()=>api<MonthlyTarget[]>(`/rest/v1/monthly_targets?select=monthly_points&year=eq.${mo.y}&month=eq.${mo.m}`),apply:v=>setMonthlyTarget(Number(v?.[0]?.monthly_points??3300))});
-   if(section==="monthly")tasks.push({label:"تقرير الشركة المعتمد",run:()=>api<MonthlyOverride[]>(`/rest/v1/monthly_report_overrides?select=employee_id,employee_name,total_points,total_units,attended_days,absent_days,reported_percent&year=eq.${mo.y}&month=eq.${mo.m}`),apply:v=>setMonthlyOverrides(v??[])});
+   if(section==="monthly")tasks.push({label:"تقرير الشركة المعتمد",run:()=>api<MonthlyOverride[]>(`/rest/v1/monthly_report_overrides?select=employee_id,employee_name,total_points,total_units,attended_days,absent_days,reported_percent,report_source&year=eq.${mo.y}&month=eq.${mo.m}`),apply:v=>setMonthlyOverrides(v??[])});
    if(["monthly","dashboard"].includes(section))tasks.push({label:"النسب الشهرية",run:()=>api<Monthly[]>(`/rest/v1/monthly_performance?select=employee_id,attended_days,total_points,eligible_target_points&year=eq.${mo.y}&month=eq.${mo.m}`),apply:v=>setMonthly(v??[])});
    if(section==="devices"){
     tasks.push({label:"أجهزة الموظفين",run:()=>api<Device[]>("/rest/v1/device_bindings?select=id,employee_id,active&order=bound_at.desc"),apply:v=>setDevices(v??[])});
@@ -94,8 +95,10 @@ export default function Admin(){
  const summary=useMemo(()=>{let open=0,ended=0,absent=0;employees.forEach(e=>{const st=dm.get(e.id)?.shift_status;if(st==="open")open++;else if(st==="ended")ended++;else if(st==="absent")absent++});return{open,ended,absent}},[employees,dm]);
  const top=[...employees].sort((a,b)=>Number(mm.get(b.id)?.total_points??0)-Number(mm.get(a.id)?.total_points??0)).slice(0,5);
  const mo=month(date),dailyTarget=monthlyTarget/mo.days;
- const reportEnd=date.slice(0,7)===businessDate().slice(0,7)?(date>=businessDate()?moveDate(businessDate(),-1):date):month(date).end;
- const monthRows=(id:string)=>monthOps.filter(x=>x.employee_id===id&&(x.work_date??"")<=reportEnd);
+ const reportEnd=mo.end<businessDate()?mo.end:businessDate();
+ const monthRows=(id:string)=>monthOps.filter(x=>x.employee_id===id&&(x.work_date??"")>=mo.start&&(x.work_date??"")<=reportEnd);
+ const officialByEmployee=new Map(monthlyOverrides.map(o=>[o.employee_id,o]));
+ const summaryFor=(id:string)=>monthlySummary(monthRows(id),officialByEmployee.get(id),dailyTarget,reportEnd);
  const setActive=(e:Employee,active:boolean)=>Alert.alert(active?"تنشيط الحساب":"إيقاف مؤقت",active?`إعادة تنشيط ${e.full_name}؟`:`إيقاف ${e.full_name} مؤقتًا؟`,[{text:"إلغاء",style:"cancel"},{text:active?"تنشيط":"إيقاف",onPress:async()=>{setBusy(e.id);try{await api("/rest/v1/rpc/admin_set_employee_active",{method:"POST",body:JSON.stringify({p_employee_id:e.id,p_active:active})});await load()}catch(x){Alert.alert("تعذر التنفيذ",x instanceof Error?x.message:"حاول مرة أخرى")}finally{setBusy(null)}}}]);
  const deleteEmployee=(e:Employee)=>Alert.alert("حذف الحساب نهائيًا",`سيتم حذف حساب ${e.full_name} من القوائم التشغيلية وتعطيل تسجيل دخوله. إذا عاد لاحقًا يجب إنشاء حساب جديد.`,[{text:"إلغاء",style:"cancel"},{text:"حذف نهائي",style:"destructive",onPress:async()=>{setBusy(e.id);try{await api("/rest/v1/rpc/admin_delete_employee",{method:"POST",body:JSON.stringify({p_employee_id:e.id})});await load()}catch(x){Alert.alert("تعذر الحذف",x instanceof Error?x.message:"حاول مرة أخرى")}finally{setBusy(null)}}}]);
  const createEmployee=async()=>{if(newName.trim().length<2)return Alert.alert("أدخل اسم الموظف");setBusy("create");try{const account=await adminCreateEmployee(newName);setCreated({username:account.username,password:account.password});setNewName("");await load()}catch(e){Alert.alert("تعذر إنشاء الموظف",e instanceof Error?e.message:"حاول مرة أخرى")}finally{setBusy(null)}};
@@ -121,9 +124,9 @@ export default function Admin(){
  {section==="monthly"&&<>
   <Title text="النسب الشهرية"/>
   <Text style={s.help}>التارجت الشهري: {monthlyTarget} نقطة • المستهدف اليومي {dailyTarget.toFixed(2)} نقطة • حتى {reportEnd}</Text>
-  {me.role!=="viewer"&&<ReportExport period={date.slice(0,7)} rows={reportEmployees.map(e=>{const rows=monthRows(e.id),official=new Map(monthlyOverrides.map(o=>[o.employee_id,o])).get(e.id);const present=official?Number(official.attended_days):rows.filter(x=>x.shift_status==="open"||x.shift_status==="ended").length;const absent=official?Number(official.absent_days):rows.filter(x=>x.shift_status==="absent").length;const units=official?Number(official.total_units):rows.reduce((n,x)=>n+Number(x.total_units??0),0);const points=official?Number(official.total_points):rows.reduce((n,x)=>n+Number(x.total_points??0),0);const target=present*dailyTarget;return{employee:e.full_name,points,units,attendance:present,absence:absent,percent:official?Number(official.reported_percent):(target?Math.round(points/target*100):0)}})}/>}
+  {me.role!=="viewer"&&<ReportExport period={date.slice(0,7)} rows={reportEmployees.map(e=>{const v=summaryFor(e.id);return{employee:e.full_name,points:v.points,units:v.units,attendance:v.present,absence:v.absent,percent:v.percent}})}/>}
   {me.role==="system_admin"&&<MonthlyReportImport year={mo.y} month={mo.m} employees={employees} onImported={()=>void load()} current={employees.map(e=>{const rows=monthRows(e.id),attendance=rows.filter(x=>x.shift_status==="open"||x.shift_status==="ended").length,absence=rows.filter(x=>x.shift_status==="absent").length,points=rows.reduce((n,x)=>n+Number(x.total_points??0),0),units=rows.reduce((n,x)=>n+Number(x.total_units??0),0),target=attendance*dailyTarget;return{employee_id:e.id,total_points:points,total_units:units,attended_days:attendance,absent_days:absence,reported_percent:target?Math.round(points/target*100):0}})}/>}
-  {reportEmployees.map(e=>{const rows=monthRows(e.id),official=new Map(monthlyOverrides.map(o=>[o.employee_id,o])).get(e.id),present=official?Number(official.attended_days):rows.filter(x=>x.shift_status==="open"||x.shift_status==="ended").length,absent=official?Number(official.absent_days):rows.filter(x=>x.shift_status==="absent").length,units=official?Number(official.total_units):rows.reduce((n,x)=>n+Number(x.total_units??0),0),points=official?Number(official.total_points):rows.reduce((n,x)=>n+Number(x.total_points??0),0),target=present*dailyTarget,pct=official?Number(official.reported_percent):(target?Math.round(points/target*100):0);return <Card key={e.id}><Text style={s.name}>{e.full_name}</Text><View style={s.shiftTimes}><Mini label="حضور" value={present}/><Mini label="غياب" value={absent}/><Mini label="شرائح" value={units}/></View><View style={s.shiftTimes}><Mini label="النقاط" value={points}/><Mini label="المطلوب" value={target}/><Mini label="النسبة" value={pct+"%"}/></View></Card>})}
+  {reportEmployees.map(e=>{const {present,absent,units,points,target,percent,cutoff,unknownCoverage}=summaryFor(e.id);return <Card key={e.id}><Text style={s.name}>{e.full_name}</Text>{cutoff&&<Text style={s.help}>تقرير الشركة حتى {cutoff} + المبيعات اللاحقة</Text>}{unknownCoverage&&<Text style={s.help}>تاريخ نهاية تقرير الشركة غير محدد؛ يلزم اعتماده بتاريخ صحيح لمنع التكرار.</Text>}<View style={s.shiftTimes}><Mini label="حضور" value={present}/><Mini label="غياب" value={absent}/><Mini label="شرائح" value={units}/></View><View style={s.shiftTimes}><Mini label="النقاط" value={points}/><Mini label="المطلوب" value={target}/><Mini label="النسبة" value={percent+"%"}/></View></Card>})}
  </>}
  {section==="hotels"&&officialHotelData&&officialHotelData.report.period_start===month(date).start&&<Card>
  <Text style={s.chartTitle}>مبيعات فريقي في الفنادق • تقرير الإدارة المعتمد</Text>
