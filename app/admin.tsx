@@ -9,6 +9,7 @@ import {prepareNotifications} from "../lib/notifications";
 import AdminSystemCenter from "../lib/AdminSystemCenter";
 import MonthlyReportImport from "../lib/MonthlyReportImport";
 import ReportExport from "../lib/ReportExport";
+import HotelReportExport from "../lib/HotelReportExport";
 import {monthlySummary} from "../lib/monthlySummary";
 import {checkForAppUpdate} from "../lib/updater";
 import {hotelTotals,HotelOption} from "../lib/hotelTotals";
@@ -133,6 +134,7 @@ export default function Admin(){
   {me.role==="system_admin"&&<MonthlyReportImport year={mo.y} month={mo.m} employees={employees} onImported={()=>void load()} current={employees.map(e=>{const rows=monthRows(e.id),attendance=rows.filter(x=>x.shift_status==="open"||x.shift_status==="ended").length,absence=rows.filter(x=>x.shift_status==="absent").length,points=rows.reduce((n,x)=>n+Number(x.total_points??0),0),units=rows.reduce((n,x)=>n+Number(x.total_units??0),0),target=attendance*dailyTarget;return{employee_id:e.id,total_points:points,total_units:units,attended_days:attendance,absent_days:absence,reported_percent:target?Math.round(points/target*100):0}})}/>}
   {reportEmployees.map(e=>{const {present,absent,units,points,target,percent,cutoff,unknownCoverage}=summaryFor(e.id);return <Card key={e.id}><Text style={s.name}>{e.full_name}</Text>{cutoff&&<Text style={s.help}>تقرير الشركة حتى {cutoff} + المبيعات اللاحقة</Text>}{unknownCoverage&&<Text style={s.help}>تاريخ نهاية تقرير الشركة غير محدد؛ يلزم اعتماده بتاريخ صحيح لمنع التكرار.</Text>}<View style={s.shiftTimes}><Mini label="حضور" value={present}/><Mini label="غياب" value={absent}/><Mini label="شرائح" value={units}/></View><View style={s.shiftTimes}><Mini label="النقاط" value={points}/><Mini label="المطلوب" value={target}/><Mini label="النسبة" value={percent+"%"}/></View></Card>})}
  </>}
+ {section==="hotels"&&me.role!=="viewer"&&<HotelReportExport date={date}/>}
  {section==="hotels"&&officialHotelData&&officialHotelData.report.period_start===month(date).start&&<Card>
  <Text style={s.chartTitle}>مبيعات فريقي في الفنادق • تقرير الإدارة المعتمد</Text>
  <Text style={s.help}>{officialHotelData.report.period_start} – {officialHotelData.report.period_end} • النسخة {officialHotelData.report.source_version}</Text>

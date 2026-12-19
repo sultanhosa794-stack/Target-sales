@@ -44,5 +44,7 @@ jobs:
         run: npm run test:hotel-totals
       - name: Test mandatory update policy
         run: npm run test:update-policy
+      - name: Test hotel PDF report totals and coverage
+        run: npm run test:hotel-report
       - name: Validate Expo config
         run: npx expo config --type public > /dev/null
