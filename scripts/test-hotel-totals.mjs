@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+const source=fs.readFileSync(new URL("../lib/hotelTotals.ts",import.meta.url),"utf8");
+const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.ESNext}}).outputText;
+const {hotelTotals}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+const list=[{location_id:"saja",display_name:"فندق سجى طيبة"},{location_id:"hotel",display_name:"فندق آخر"}];
+assert.deepEqual(hotelTotals(list,[]),[{id:"saja",name:"فندق سجى طيبة",value:0},{id:"hotel",name:"فندق آخر",value:0}]);
+const rows=[{hotel_location_id:"hotel",activation_count:3},{hotel_location_id:"hotel",activation_count:2},{hotel_location_id:"retired",activation_count:4,hotel_location:{name:"موقع تاريخي"}}];
+const totals=hotelTotals(list,rows);
+assert.deepEqual(totals.map(x=>[x.id,x.value]),[["hotel",5],["retired",4],["saja",0]]);
+assert.equal(totals.reduce((n,x)=>n+x.value,0),9);
+console.log("Hotel catalog and sales regression tests passed");
