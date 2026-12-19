@@ -40,6 +40,8 @@ jobs:
           assert.equal(reportTotal(1,5,actual,[report(1,3,90),report(3,5,80)]).partial,true);
           console.log('Official report aggregation tests passed');
           JS
+      - name: Test company report opening balance and exact SIM percentage
+        run: npm run test:monthly-summary
       - name: Test approved hotel visibility and sales totals
         run: npm run test:hotel-totals
       - name: Test mandatory update policy

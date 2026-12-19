@@ -53,6 +53,8 @@ jobs:
         run: npm install
       - name: TypeScript check
         run: npm run typecheck
+      - name: Test company report opening balance and SIM percentage
+        run: npm run test:monthly-summary
       - name: Validate Expo project
         run: npx expo config --type public > /dev/null
       - name: Configure Firebase for Android push notifications
