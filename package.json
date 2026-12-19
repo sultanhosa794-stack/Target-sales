@@ -1,6 +1,6 @@
 {
   "name": "target-sales",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:release-migration": "node scripts/test-release-migration.mjs",
     "test:monthly-summary": "node scripts/test-monthly-summary.mjs",
-    "test:hotel-totals": "node scripts/test-hotel-totals.mjs"
+    "test:hotel-totals": "node scripts/test-hotel-totals.mjs",
+    "test:update-policy": "node scripts/test-update-policy.mjs"
   },
   "dependencies": {
     "expo": "~54.0.0",

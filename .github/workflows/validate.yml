@@ -42,5 +42,7 @@ jobs:
           JS
       - name: Test approved hotel visibility and sales totals
         run: npm run test:hotel-totals
+      - name: Test mandatory update policy
+        run: npm run test:update-policy
       - name: Validate Expo config
         run: npx expo config --type public > /dev/null

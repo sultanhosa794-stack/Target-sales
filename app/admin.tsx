@@ -10,6 +10,7 @@ import AdminSystemCenter from "../lib/AdminSystemCenter";
 import MonthlyReportImport from "../lib/MonthlyReportImport";
 import ReportExport from "../lib/ReportExport";
 import {monthlySummary} from "../lib/monthlySummary";
+import {checkForAppUpdate} from "../lib/updater";
 import {hotelTotals,HotelOption} from "../lib/hotelTotals";
 
 type Employee={id:string;full_name:string;username:string;active?:boolean};
@@ -91,6 +92,7 @@ export default function Admin(){
  },[router,date,section,hotelMonthly]);
  useEffect(()=>{setLoading(true);load()},[load]);
  useEffect(()=>{prepareNotifications().catch(error=>console.warn("Push notification setup failed",error instanceof Error?error.message:"unknown error"))},[]);
+ useEffect(()=>{if(section==="updates")void checkForAppUpdate().then(info=>setUpdateAvailable(info.available)).catch(()=>undefined)},[section]);
  const dm=useMemo(()=>new Map(daily.map(x=>[x.employee_id,x])),[daily]),mm=useMemo(()=>new Map(monthly.map(x=>[x.employee_id,x])),[monthly]);
  const reportEmployees=useMemo(()=>{const m=new Map(employees.map(e=>[e.id,e]));monthlyOverrides.forEach(o=>{if(!m.has(o.employee_id))m.set(o.employee_id,{id:o.employee_id,full_name:o.employee_name,username:""});});return [...m.values()]},[employees,monthlyOverrides]);
  const filtered=employees.filter(e=>`${e.full_name} ${e.username} ${dm.get(e.id)?.assigned_location??""}`.toLowerCase().includes(search.toLowerCase().trim()));

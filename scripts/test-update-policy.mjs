@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ts from "typescript";
+const source=fs.readFileSync(new URL("../lib/updatePolicy.ts",import.meta.url),"utf8");
+const compiled=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.ESNext}}).outputText;
+const {latestOfficialRelease,requiredRelease,officialApkUrl,validOfficialRelease}=await import("data:text/javascript;base64,"+Buffer.from(compiled).toString("base64"));
+const payload=(version,build,overrides={})=>({tag_name:`v${version}-b${build}`,assets:[{name:"Target-Sales.apk",browser_download_url:officialApkUrl(version,build),state:"uploaded",size:20}],...overrides});
+const latest=latestOfficialRelease([payload("1.6.4",43),payload("1.6.3",42),payload("1.6.5",44,{draft:true}),payload("1.6.6",45,{prerelease:true}),payload("1.6.7",46,{assets:[]}),payload("1.6.8",47,{assets:[{name:"Target-Sales.apk",browser_download_url:"https://evil.example/file.apk"}]})]);
+assert.equal(latest.build,43);
+assert.equal(latestOfficialRelease([payload("1.6.4",43,{assets:[{name:"Target-Sales.apk",browser_download_url:officialApkUrl("1.6.4",43),size:0}]})]),null);
+for(const role of ["system_admin","manager","viewer","employee","signed_out"]){assert.equal(requiredRelease("android",42,latest,null)?.build,43,role)}
+assert.equal(requiredRelease("android",43,latest,null),null);
+assert.equal(requiredRelease("android",44,latest,null),null);
+assert.equal(requiredRelease("ios",42,latest,null),null);
+assert.equal(requiredRelease("android",42,null,latest)?.build,43);
+assert.equal(requiredRelease("android",42,null,null),null);
+assert.equal(requiredRelease("android",43,null,latest),null);
+assert.equal(requiredRelease("android",42,latestOfficialRelease(payload("1.6.3",42)),latest),null);
+assert.equal(validOfficialRelease({...latest,apkUrl:"https://untrusted.example/update.apk"}),null);
+console.log("Mandatory update policy tests passed: all roles, first launch, offline cache, withdrawal, trust and installed build.");
