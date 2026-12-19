@@ -1,5 +1,5 @@
 // An accepted company report is the cumulative opening balance through its coverage date.
-// Company achievement is always a SIM ratio; points have their own independent ratio.
+// Company achievement is the only percentage. No company report means no percentage.
 export type MonthlyDay={work_date?:string|null;shift_status?:string|null;total_units?:number|null;total_points?:number|null;sales_status?:string|null};
 export type MonthlyOfficial={total_points:number;total_units:number;attended_days:number;absent_days:number;reported_percent:number;report_source?:string|null};
 export const DEFAULT_DAILY_SIM_TARGET=12;
@@ -28,13 +28,13 @@ export function monthlySummary(rows:MonthlyDay[],official:MonthlyOfficial|undefi
  const validCutoff=cutoff&&cutoff.slice(0,7)===end.slice(0,7)?cutoff:null;
  const later=rows.filter(r=>!!r.work_date&&r.work_date<=end&&(!official||(validCutoff!==null&&r.work_date>validCutoff)));
  let present=Number(official?.attended_days??0),pointPresent=present,absent=Number(official?.absent_days??0),units=Number(official?.total_units??0),points=Number(official?.total_points??0);
- let simTarget=coveredSimTarget(official),changed=false,pendingOpenDays=0;
+ let simTarget=coveredSimTarget(official),changed=false,pendingDays=0;
  for(const r of later){
   const accepted=approvedSale(r);
   if(r.shift_status==="ended"||r.shift_status==="open")pointPresent++;
-  if(r.shift_status==="ended"||(r.shift_status==="open"&&accepted)){
+  if((r.shift_status==="ended"||r.shift_status==="open")&&accepted){
    present++;simTarget+=DEFAULT_DAILY_SIM_TARGET;changed=true;
-  }else if(r.shift_status==="open"){pendingOpenDays++}
+  }else if(r.shift_status==="open"||r.shift_status==="ended"){pendingDays++}
   else if(r.shift_status==="absent"){absent++}
   if(accepted){
    const u=Number(r.total_units??0),p=Number(r.total_points??0);
@@ -42,7 +42,6 @@ export function monthlySummary(rows:MonthlyDay[],official:MonthlyOfficial|undefi
   }
  }
  const target=pointPresent*dailyTarget;
- const officialPercent=official?Number(official.reported_percent):null;
- const percent=official&&!changed?Number(official.reported_percent):(simTarget?round1(units/simTarget*100):0);
- return {present,absent,units,points,target,percent,pointPercent:target?round1(points/target*100):0,simTarget,officialPercent,hasLaterSimActivity:changed,pendingOpenDays,cutoff:validCutoff,unknownCoverage:!!official&&!validCutoff};
+ const percent=!official?null:!changed?Number(official.reported_percent):(simTarget?round1(units/simTarget*100):Number(official.reported_percent));
+ return {present,absent,units,points,target,percent,simTarget,hasOfficial:!!official,hasLaterSimActivity:changed,pendingDays,cutoff:validCutoff,unknownCoverage:!!official&&!validCutoff};
 }
