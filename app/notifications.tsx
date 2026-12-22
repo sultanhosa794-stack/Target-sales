@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { api, getStoredProfile } from "../lib/backend";
+import {refreshSmartAttendance,stopSmartAttendance} from "../lib/smartAttendance";
 import {cancelShiftReminders,scheduleEveningShiftReminders} from "../lib/notifications";
 
 type Row = {
@@ -22,12 +23,14 @@ export default function NotificationsScreen() {
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   const [shiftReminders,setShiftReminders]=useState(true);
+  const [isEmployee,setIsEmployee]=useState(false);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const p = await getStoredProfile();
       if (!p) return router.replace("/");
+      setIsEmployee(p.role==="employee");
       const [data,prefs] = await Promise.all([
         api<Row[]>(`/rest/v1/notifications?select=id,title,body,type,read_at,created_at&user_id=eq.${p.id}&order=created_at.desc&limit=100`),
         api<{shift_reminders:boolean}[]>(`/rest/v1/notification_preferences?select=shift_reminders&user_id=eq.${p.id}&limit=1`)
@@ -42,11 +45,15 @@ export default function NotificationsScreen() {
     if(busy)return;setBusy(true);
     try{const p=await getStoredProfile();if(!p)return;
       await api(`/rest/v1/notification_preferences?on_conflict=user_id`,{method:"POST",body:JSON.stringify({user_id:p.id,shift_reminders:value})},"resolution=merge-duplicates,return=minimal");
-      setShiftReminders(value);if(value)await scheduleEveningShiftReminders();else await cancelShiftReminders();
+      setShiftReminders(value);if(value){await scheduleEveningShiftReminders();await refreshSmartAttendance()}else{await cancelShiftReminders();await stopSmartAttendance()}
     }catch(e){setError(e instanceof Error?e.message:"تعذر حفظ تفضيل التنبيه")}finally{setBusy(false)}
   };
 
   useEffect(() => { load(); }, [load]);
+  const confirmRead=async(id:string)=>{
+   if(busy)return;setBusy(true);
+   try{const p=await getStoredProfile();if(!p)return;await api(`/rest/v1/notifications?id=eq.${id}&user_id=eq.${p.id}&read_at=is.null`,{method:"PATCH",body:JSON.stringify({read_at:new Date().toISOString()})},"return=minimal");await load()}catch(e){setError(e instanceof Error?e.message:"تعذر تأكيد القراءة")}finally{setBusy(false)}
+  };
 
   const markAllRead = async () => {
     if(busy)return;
@@ -72,11 +79,11 @@ export default function NotificationsScreen() {
       <Pressable disabled={busy} onPress={markAllRead}><Text style={s.read}>تحديد الكل كمقروء</Text></Pressable>
     </View>
     <ScrollView contentContainerStyle={s.content}>
-      <View style={s.card}><View style={s.row}><Switch value={shiftReminders} disabled={busy} onValueChange={toggleReminders}/><View style={{flex:1}}><Text style={s.cardTitle}>تذكير بداية الشفت</Text><Text style={s.body}>يُجدول فقط لموظف لديه موقع عمل اليوم ولم يبدأ شفته، ويتوقف عند بدء الشفت.</Text></View></View></View>
+      {isEmployee&&<View style={s.card}><View style={s.row}><Switch value={shiftReminders} disabled={busy} onValueChange={toggleReminders}/><View style={{flex:1}}><Text style={s.cardTitle}>تذكير بداية الشفت</Text><Text style={s.body}>تذكير صوتي عند الاقتراب من موقع معتمد، وتذكير احتياطي حسب وقت الدوام؛ يتوقف عند بدء الشفت.</Text></View></View></View>}
       {!!error&&<Pressable style={s.card} onPress={load}><Text style={s.body}>{error} — اضغط لإعادة المحاولة</Text></Pressable>}
       {!error&&rows.length === 0 && <View style={s.empty}><Text style={s.emptyText}>لا توجد إشعارات حاليًا</Text></View>}
       {rows.map((n) => <View key={n.id} style={[s.card, !n.read_at && s.unread]}>
-        <View style={s.row}><Text style={s.icon}>{iconFor(n.type)}</Text><View style={{flex:1}}><Text style={s.cardTitle}>{n.title}</Text><Text style={s.body}>{n.body}</Text><Text style={s.time}>{formatDate(n.created_at)}</Text></View></View>
+        <View style={s.row}><Text style={s.icon}>{iconFor(n.type)}</Text><View style={{flex:1}}><Text style={s.cardTitle}>{n.title}</Text><Text style={s.body}>{n.body}</Text><Text style={s.time}>{formatDate(n.created_at)}</Text>{n.type.startsWith("announcement_")&&<Pressable disabled={busy||!!n.read_at} onPress={()=>void confirmRead(n.id)}><Text style={s.read}>{n.read_at?"تم تأكيد القراءة":"تأكيد قراءة التعميم"}</Text></Pressable>}</View></View>
       </View>)}
     </ScrollView>
   </SafeAreaView>;

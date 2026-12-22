@@ -2,7 +2,7 @@
   "expo": {
     "name": "Target & Sales",
     "slug": "target-sales",
-    "version": "1.6.9",
+    "version": "1.7.0",
     "orientation": "portrait",
     "scheme": "targetsales",
     "userInterfaceStyle": "dark",
@@ -14,19 +14,21 @@
     },
     "android": {
       "package": "com.targetsales.app",
-      "versionCode": 48,
+      "versionCode": 49,
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "POST_NOTIFICATIONS",
-        "REQUEST_INSTALL_PACKAGES"
+        "REQUEST_INSTALL_PACKAGES",
+        "ACCESS_BACKGROUND_LOCATION"
       ],
       "googleServicesFile": "./google-services.json"
     },
     "ios": {
       "bundleIdentifier": "com.targetsales.app",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "يستخدم الموقع للتحقق من بداية ونهاية الشفت في الموقع المعتمد."
+        "NSLocationWhenInUseUsageDescription": "يستخدم الموقع للتحقق من بداية ونهاية الشفت في الموقع المعتمد.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "تُستخدم مراقبة الاقتراب من مواقع العمل للتذكير بالحضور خلال الدوام فقط؛ لا تُرسل إحداثياتك من هذه الميزة."
       }
     },
     "plugins": [
@@ -35,7 +37,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "السماح لتطبيق Target & Sales باستخدام موقعك للتحقق من بداية ونهاية الشفت."
+          "locationWhenInUsePermission": "السماح لتطبيق Target & Sales باستخدام موقعك للتحقق من بداية ونهاية الشفت.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": false,
+          "isIosBackgroundLocationEnabled": true,
+          "locationAlwaysAndWhenInUsePermission": "تُستخدم مراقبة الاقتراب من مواقع العمل للتذكير بالحضور خلال الدوام فقط؛ لا تُرسل إحداثياتك من هذه الميزة."
         }
       ],
       [

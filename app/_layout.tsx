@@ -1,3 +1,5 @@
+import {startSmartAttendance} from "../lib/smartAttendance";
+import {startSalesSync} from "../lib/salesSync";
 import {theme} from "../lib/theme";
 import { useEffect } from "react";
 import { startAppVersionReporting } from "../lib/appVersion";
@@ -9,6 +11,8 @@ import MandatoryUpdateGate from "../lib/MandatoryUpdateGate";
 export default function RootLayout() {
   useEffect(()=>{enablePushRegistrationRetry()},[]);
   useEffect(()=>startAppVersionReporting(),[]);
+  useEffect(()=>startSmartAttendance(),[]);
+  useEffect(()=>startSalesSync(),[]);
   return (
     <>
       <StatusBar style="light" />

@@ -5,3 +5,5 @@ ios/
 google-services.json
 Target-Sales.apk
 coverage/
+
+supabase/.temp/

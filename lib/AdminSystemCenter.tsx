@@ -1,3 +1,4 @@
+import AdminOperations from "./AdminOperations";
 import {useCallback,useEffect,useState} from "react";
 import {ActivityIndicator,Linking,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {api} from "./backend";
@@ -24,7 +25,7 @@ export default function AdminSystemCenter({employees}:{employees:Employee[]}){
   setPushStatus(getPushRegistrationError()??"لا توجد أخطاء تسجيل مسجلة");
   try{const release=await fetchOfficialRelease();setOfficial({version:release.version,build:release.build});setUpdateStatus(release.build>installedVersion().currentBuild?"يوجد إصدار أحدث":"خدمة التحديث متاحة");}catch{setOfficial(null);setUpdateStatus("تعذر الاتصال بخدمة التحديث");}
  }catch(e){setError(e instanceof Error?e.message:"تعذر فحص النظام")}finally{setLoading(false)}},[]);
- useEffect(()=>{void load()},[load]);
+ useEffect(()=>{void load();const timer=setInterval(()=>void load(),120000);return()=>clearInterval(timer)},[load]);
  const tracked=employees.filter(e=>e.active!==false).map(employee=>{
   const binding=bindings.find(b=>b.employee_id===employee.id);
   const version=versions.find(v=>v.device_binding_id===binding?.id&&v.employee_id===employee.id);
@@ -37,7 +38,7 @@ export default function AdminSystemCenter({employees}:{employees:Employee[]}){
  });
  const backup=()=>void Linking.openURL("https://supabase.com/dashboard/project/"+PROJECT_ID+"/database/backups").catch(()=>setError("تعذر فتح صفحة النسخ الاحتياطية"));
  return <ScrollView contentContainerStyle={s.root}>
-  <Text style={s.title}>صحة النظام</Text><Text style={s.muted}>قراءة فقط • لا يتم إغلاق الشفتات أو تعديل المبيعات تلقائياً</Text>
+  <AdminOperations employees={employees}/><Text style={s.title}>صحة النظام</Text><Text style={s.muted}>قراءة فقط • لا يتم إغلاق الشفتات أو تعديل المبيعات تلقائياً</Text>
   {loading?<ActivityIndicator color={theme.link}/>:error?<Card><Text style={s.value}>{error}</Text><Button title="إعادة الفحص" onPress={()=>void load()}/></Card>:health&&<>
    <Card><Text style={s.heading}>حالة الخدمات</Text><Text style={s.value}>قاعدة البيانات: متصلة</Text><Text style={s.muted}>خدمة التحديث: {updateStatus}</Text><Text style={s.muted}>الإشعارات: {pushStatus}</Text><Text style={s.muted}>آخر فحص: {formatDate(health.checked_at)}</Text><Button title="تحديث الحالة" onPress={()=>void load()}/></Card>
    <Card><Text style={s.heading}>حالة التشغيل</Text><Stat label="شفتات مفتوحة" value={health.open_shifts}/><Stat label="شفتات مفتوحة من يوم سابق" value={health.stale_open_shifts}/><Stat label="مبيعات بانتظار المراجعة" value={health.pending_sales}/><Text style={s.muted}>آخر حدث تدقيق: {formatDate(health.last_audit_at)}</Text></Card>

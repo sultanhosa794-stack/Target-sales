@@ -13,7 +13,8 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { api, businessDate, getStoredProfile } from "../lib/backend";
-import {clearSalesDraft,getSalesDraft,newSalesRequestId,SalesDraft,saveSalesDraft} from "../lib/salesDrafts";
+import {pendingSalesDrafts,submitSavedSales} from "../lib/salesSync";
+import {getSalesDraft,newSalesRequestId,SalesDraft,saveSalesDraft} from "../lib/salesDrafts";
 
 type Daily = {
   package_35?: number | null;
@@ -38,15 +39,17 @@ export default function SalesScreen() {
   const [saving, setSaving] = useState(false);
   const [draft,setDraft]=useState<SalesDraft|null>(null);
   const [employeeId,setEmployeeId]=useState<string|null>(null);
+  const [loadedDay,setLoadedDay]=useState<string>("");
+  const [oldDrafts,setOldDrafts]=useState<SalesDraft[]>([]);
 
   useEffect(() => {
     (async () => {
       try {
         const profile = await getStoredProfile();
         if (!profile) return router.replace("/");
-        setEmployeeId(profile.id);
-        const saved=await getSalesDraft(profile.id,businessDate());
-        const rows = await api<Daily[]>(`/rest/v1/daily_operations?select=package_35,package_58,package_75,package_104,sales_status,revision_count,shift_status&employee_id=eq.${profile.id}&work_date=eq.${businessDate()}&limit=1`);
+        setEmployeeId(profile.id);void pendingSalesDrafts(profile.id).then(rows=>setOldDrafts(rows.filter(r=>r.businessDate!==businessDate()))).catch(()=>undefined);
+        const date=businessDate();setLoadedDay(date);const saved=await getSalesDraft(profile.id,date);setDraft(saved);if(saved){setP35(String(saved.payload.p35));setP58(String(saved.payload.p58));setP75(String(saved.payload.p75));setP104(String(saved.payload.p104));}
+        const rows = await api<Daily[]>(`/rest/v1/daily_operations?select=package_35,package_58,package_75,package_104,sales_status,revision_count,shift_status&employee_id=eq.${profile.id}&work_date=eq.${date}&limit=1`);
         const d = rows?.[0] ?? {};
         setDaily(d);
         setDraft(saved);
@@ -73,31 +76,23 @@ export default function SalesScreen() {
   const locked = daily.sales_status === "approved" || Number(daily.revision_count ?? 0) >= 1;
 
   const submit = async () => {
-    if (saving) return;
+    if (saving||!employeeId) return;
+    if(loadedDay!==businessDate())return Alert.alert("تغيّر يوم العمل","أعد فتح شاشة المبيعات قبل الإرسال.");
     if (daily.shift_status !== "ended") return Alert.alert("أكمل الشفت أولًا", "تسجيل المبيعات متاح بعد إنهاء الشفت.");
     if (invalid) return Alert.alert("راجع الأعداد", "كل باقة من 0 إلى 100، وإجمالي الشرائح لا يتجاوز 100.");
-    if (locked) return Alert.alert("المبيعات مقفلة", "تم استهلاك التعديل المسموح أو اعتماد المبيعات.");
+    if (locked&&!draft) return Alert.alert("المبيعات مقفلة", "تم استهلاك التعديل المسموح أو اعتماد المبيعات.");
     setSaving(true);
-    let persistedThisAttempt=false;
     try {
       const requestId=draft?.requestId??newSalesRequestId();
-      if(employeeId&&!draft){const pending=await saveSalesDraft(employeeId,businessDate(),nums,requestId);setDraft(pending);persistedThisAttempt=true;}
-      const result = await api<any>("/rest/v1/rpc/submit_my_sales_idempotent", {
-        method: "POST",
-        body: JSON.stringify({ p_request_id:requestId,p35: nums.p35, p58: nums.p58, p75: nums.p75, p104: nums.p104 }),
-      });
-      if(employeeId)await clearSalesDraft(employeeId,businessDate());
+      const pending=draft??await saveSalesDraft(employeeId,loadedDay,nums,requestId);
+      setDraft(pending);
+      const result=await submitSavedSales(employeeId,pending);
+      setDraft(null);
       Alert.alert("تم الحفظ", `الإجمالي ${result?.total_units ?? totalUnits} شريحة — ${result?.total_points ?? totalPoints} نقطة`, [
         { text: "تمام", onPress: () => router.replace("/home") },
       ]);
     } catch (e) {
-      const networkFailure=e instanceof TypeError||((e instanceof Error)&&/network request failed|failed to fetch|networkerror|HTTP 5\d\d:/i.test(e.message));
-      if(networkFailure&&employeeId&&daily.shift_status==="ended"){
-        Alert.alert("حُفظت مسودة محلية","تعذر الاتصال. احتفظنا بالبيانات على هذا الحساب والجهاز؛ أعد الإرسال بعد عودة الاتصال.");
-      }else {
-        if(persistedThisAttempt&&employeeId){await clearSalesDraft(employeeId,businessDate()).catch(()=>undefined);setDraft(null);}
-        Alert.alert("تعذر حفظ المبيعات", e instanceof Error ? e.message : "حاول مرة أخرى");
-      }
+      Alert.alert("لم تتم المزامنة بعد", (e instanceof Error?e.message:"تعذر الاتصال")+"\nالمسودة تبقى محفوظة ولن تتكرر المبيعات عند إعادة المحاولة.");
     } finally {
       setSaving(false);
     }
@@ -113,7 +108,7 @@ export default function SalesScreen() {
           <View><Text style={styles.title}>مبيعات اليوم</Text><Text style={styles.date}>{businessDate()}</Text></View>
         </View>
 
-        {daily.shift_status !== "ended" && <View style={styles.notice}><Text style={styles.noticeText}>يجب إنهاء الشفت قبل إرسال المبيعات.</Text></View>}
+        {oldDrafts.length>0&&<View style={styles.notice}><Text style={styles.noticeText}>مسودات من أيام سابقة تحتاج مراجعة الإدارة (لن تُضاف ليوم آخر):</Text>{oldDrafts.map(d=><Text key={d.requestId} style={styles.rule}>{d.businessDate} • {Object.values(d.payload).reduce((a,b)=>a+b,0)} شريحة</Text>)}</View>}{daily.shift_status !== "ended" && <View style={styles.notice}><Text style={styles.noticeText}>يجب إنهاء الشفت قبل إرسال المبيعات.</Text></View>}
         {locked && <View style={styles.notice}><Text style={styles.noticeText}>المبيعات الحالية مقفلة ولا يمكن تعديلها مرة أخرى.</Text></View>}
 
         <View style={styles.card}>
@@ -122,7 +117,7 @@ export default function SalesScreen() {
           <PackageInput label="باقة 75" points="10 نقاط" value={p75} setValue={setP75} disabled={locked || daily.shift_status !== "ended" || !!draft} />
           <PackageInput label="باقة 104" points="12 نقطة" value={p104} setValue={setP104} disabled={locked || daily.shift_status !== "ended" || !!draft} />
         </View>
-        {draft&&<View style={styles.notice}><Text style={styles.noticeText}>مسودة غير متزامنة لهذا الحساب • {draft.createdAt.slice(0,16).replace("T"," ")} • ستتم إعادة المحاولة بنفس المعرّف لمنع التكرار.</Text></View>}
+        {draft&&<View style={styles.notice}><Text style={styles.noticeText}>مسودة غير متزامنة لهذا الحساب • {draft.createdAt.slice(0,16).replace("T"," ")} • ستتم المزامنة تلقائيًا أثناء فتح التطبيق عند عودة الاتصال، بنفس المعرّف لمنع التكرار.</Text></View>}
 
         <View style={styles.totalCard}>
           <View><Text style={styles.totalLabel}>إجمالي النقاط</Text><Text style={styles.totalValue}>{totalPoints}</Text></View>
@@ -131,7 +126,7 @@ export default function SalesScreen() {
         {totalUnits > 100 && <Text style={styles.error}>الإجمالي تجاوز 100 شريحة.</Text>}
 
         <Text style={styles.rule}>يسمح بتعديل واحد فقط بعد الإدخال الأول، وبعد التعديل تصبح القيمة نهائية.</Text>
-        <TouchableOpacity disabled={saving || invalid || locked || daily.shift_status !== "ended"} style={[styles.button, (saving || invalid || locked || daily.shift_status !== "ended") && styles.disabled]} onPress={submit}>
+        <TouchableOpacity disabled={saving || invalid || (locked&&!draft) || daily.shift_status !== "ended"} style={[styles.button, (saving || invalid || (locked&&!draft) || daily.shift_status !== "ended") && styles.disabled]} onPress={submit}>
           {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{draft ? "إعادة مزامنة المسودة" : daily.sales_status ? "حفظ التعديل النهائي" : "إرسال المبيعات"}</Text>}
         </TouchableOpacity>
       </ScrollView>

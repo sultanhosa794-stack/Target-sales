@@ -5,9 +5,12 @@ import { ActivityIndicator, Alert, AppState, Pressable, RefreshControl, ScrollVi
 import * as Location from "expo-location";
 import { useFocusEffect, useRouter } from "expo-router";
 import { api, businessDate, getStoredProfile, logout, monthBounds, Profile } from "../lib/backend";
-import { cancelShiftReminders, prepareNotifications, scheduleEveningShiftReminders } from "../lib/notifications";
+import { cancelShiftReminders, prepareNotifications, scheduleEveningShiftReminders, scheduleCheckoutReminder, warnLowAchievement } from "../lib/notifications";
 import { checkForAppUpdate } from "../lib/updater";
 import {monthlySummary, type MonthlyOfficial} from "../lib/monthlySummary";
+import {cancelSmartArrivalReminder,refreshSmartAttendance,requestSmartAttendance,stopSmartAttendance} from "../lib/smartAttendance";
+import {achievementWarning} from "../lib/smartRules";
+import {syncPendingSales} from "../lib/salesSync";
 import {createCheckoutLock,finishCheckout} from "../lib/shiftRecovery";
 
 type Daily={shift_status?:string|null;assigned_location?:string|null;package_35?:number|null;package_58?:number|null;package_75?:number|null;package_104?:number|null;total_units?:number|null;total_points?:number|null;sales_status?:string|null;work_date?:string|null};
@@ -37,7 +40,7 @@ export default function HomeScreen(){
   if(!soft)setLoading(true);setError("");
   try{
    const stored=await getStoredProfile();if(!stored)return router.replace("/");if(["system_admin","manager","viewer"].includes(stored.role))return router.replace("/admin");
-   setProfile(stored);const date=businessDate(),mb=monthBounds();
+   setProfile(stored);void refreshSmartAttendance();void syncPendingSales().catch(()=>undefined);const date=businessDate(),mb=monthBounds();
    // Refresh the shift separately: failure in a monthly or notification
    // request must not leave the checkout button showing an old state.
    const row=await readDay(stored.id,date);
@@ -51,7 +54,8 @@ export default function HomeScreen(){
    if(request!==loadRead.current)return;
    setMonth(monthRows?.[0]??{});setOfficial(reports?.[0]);setMonthDays(days??[]);setUnread(notificationRows?.length??0);
    const target=Number(configRows?.[0]?.value??3300);setMonthlyTarget(Number.isFinite(target)?target:3300);
-   try{await prepareNotifications();if(request===loadRead.current&&!lock.current.isActive()){if((row.shift_status??"not_started")==="not_started")await scheduleEveningShiftReminders();else await cancelShiftReminders()}}catch{}
+   if(row.shift_status!=="absent")void warnLowAchievement(monthlySummary(days??[],reports?.[0],target/mb.days,date).percent).catch(()=>undefined);
+   try{await prepareNotifications();if(request===loadRead.current&&!lock.current.isActive()){if((row.shift_status??"not_started")==="not_started")await scheduleEveningShiftReminders();else if(row.shift_status==="open")await scheduleCheckoutReminder();else await cancelShiftReminders()}}catch{}
    void checkForAppUpdate().then(u=>setUpdateAvailable(u.available)).catch(()=>undefined);
   }catch(e){if(request===loadRead.current)setError(e instanceof Error?e.message:"تعذر تحميل البيانات")}
   finally{if(request===loadRead.current){setLoading(false);setRefreshing(false)}}
@@ -85,7 +89,7 @@ export default function HomeScreen(){
    const pos=await getPosition();
    if(date!==businessDate())throw new Error("تغيّر يوم العمل. حاول مرة أخرى.");
    const result=await api<any>("/rest/v1/rpc/start_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})});
-   await cancelShiftReminders().catch(()=>undefined);
+   await cancelSmartArrivalReminder();await scheduleCheckoutReminder().catch(()=>undefined);
    Alert.alert("تم بدء الشفت",`${result?.location_name??"الموقع المعتمد"}\nالمسافة: ${result?.distance_m??0} م`);
   }catch(e){Alert.alert("لم يبدأ الشفت",e instanceof Error?e.message:"تعذر بدء الشفت")}
   finally{lock.current.release();setBusy(false);void load(true)}
@@ -98,13 +102,13 @@ export default function HomeScreen(){
    const result=await finishCheckout({day:date,currentDay:businessDate,read:()=>readDay(profile.id,date),position:getPosition,end:pos=>api<{status?:string}>("/rest/v1/rpc/end_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})})});
    // Invalidate any earlier reads before publishing the verified closed state.
    ++dayRead.current;setDaily(old=>({...old,work_date:date,shift_status:"ended"}));setVerifiedDay(date);
-   await cancelShiftReminders().catch(()=>undefined);
+   await cancelShiftReminders().catch(()=>undefined);await cancelSmartArrivalReminder().catch(()=>undefined);
    if(result==="already_closed"){router.push("/sales")}
    else Alert.alert("تم إنهاء الشفت","هل قمت بتفعيل في فندق اليوم؟",[{text:"لا، تسجيل المبيعات",onPress:()=>router.push("/sales")},{text:"نعم",onPress:()=>router.push("/hotels")}]);
   }catch(e){Alert.alert("تعذر إنهاء الشفت",e instanceof Error?e.message:"تعذر التحقق من حالة الشفت. حدّث الشاشة وحاول مرة أخرى.")}
   finally{lock.current.release();setBusy(false);void load(true)}
  };
- const signOut=async()=>{await logout();router.replace("/")};
+ const signOut=async()=>{await logout();await stopSmartAttendance();await cancelShiftReminders().catch(()=>undefined);router.replace("/")};
  const stats=useMemo(()=>{let present=0,absent=0,units=0,p35=0,p58=0,p75=0,p104=0;for(const d of monthDays){if(d.shift_status==="absent")absent++;else if(d.shift_status==="open"||d.shift_status==="ended")present++;units+=Number(d.total_units??0);p35+=Number(d.package_35??0);p58+=Number(d.package_58??0);p75+=Number(d.package_75??0);p104+=Number(d.package_104??0)}return{present,absent,units,p35,p58,p75,p104}},[monthDays]);
  if(loading||!profile)return <SafeAreaView style={[s.page,s.center]}><ActivityIndicator size="large" color="#168CFF"/><Text style={s.muted}>جاري تجهيز حسابك…</Text></SafeAreaView>;
  const mb=monthBounds(),sim=monthlySummary(monthDays,official,monthlyTarget/mb.days,businessDate());
@@ -115,10 +119,10 @@ export default function HomeScreen(){
    <View style={s.hero}><View style={s.avatar}><Text style={s.avatarText}>{profile.full_name?.trim()?.[0]??"م"}</Text></View><View style={{flex:1}}><Text style={s.hello}>مرحبًا</Text><Text style={s.name}>{profile.full_name}</Text><Text style={s.role}>مندوب مبيعات</Text></View></View>
    {!!error&&<View style={s.error}><Text style={s.errorText}>{error}</Text></View>}
    <View style={s.pointsCard}><View style={s.rowBetween}><Text style={s.trophy}>🏆</Text><Text style={s.cardLabel}>إجمالي نقاطك هذا الشهر</Text></View><Text style={s.bigNumber}>{monthPoints.toLocaleString()}</Text><Text style={s.targetText}>من {eligibleTarget.toLocaleString()} نقطة حسب أيام الحضور</Text></View>
-   <View style={s.pointsCard}><Text style={s.cardLabel}>نسبة الإنجاز حسب تقرير الإدارة</Text>{sim.percent===null?<Text style={s.targetText}>بانتظار اعتماد تقرير الإدارة</Text>:<><Text style={s.bigNumber}>{sim.percent}%</Text><Text style={s.targetText}>{sim.units} من {sim.simTarget} شريحة</Text><View style={s.progressTrack}><View style={[s.progressFill,{width:`${Math.min(100,Math.max(0,sim.percent))}%`}]}/></View></>}{sim.cutoff&&<Text style={s.targetText}>تقرير الإدارة حتى {sim.cutoff}{sim.hasLaterSimActivity?" • تشمل المبيعات اللاحقة غير المعتمدة من الشركة بعد":""}</Text>}{sim.pendingDays>0&&<Text style={s.targetText}>الشفت دون مبيعات معتمدة لا يغير النسبة</Text>}</View>
+   <View style={s.pointsCard}><Text style={s.cardLabel}>نسبة الإنجاز حسب تقرير الإدارة</Text>{sim.percent===null?<Text style={s.targetText}>بانتظار اعتماد تقرير الإدارة</Text>:<><Text style={s.bigNumber}>{sim.percent}%</Text><Text style={s.targetText}>{sim.units} من {sim.simTarget} شريحة</Text><View style={s.progressTrack}><View style={[s.progressFill,{width:`${Math.min(100,Math.max(0,sim.percent))}%`}]}/></View></>}{achievementWarning(sim.percent)&&<Text style={[s.targetText,{color:theme.warning}]}>نسبة الإنجاز أقل من 90% • راجع المتبقي من التارقت</Text>}{sim.cutoff&&<Text style={s.targetText}>تقرير الإدارة حتى {sim.cutoff}{sim.hasLaterSimActivity?" • تشمل المبيعات اللاحقة غير المعتمدة من الشركة بعد":""}</Text>}{sim.pendingDays>0&&<Text style={s.targetText}>الشفت دون مبيعات معتمدة لا يغير النسبة</Text>}</View>
    <View style={s.three}><Metric label="أيام الحضور" value={String(sim.present)} tone="green"/><Metric label="أيام الغياب" value={String(sim.absent)} tone="red"/><Metric label="الأيام المتبقية" value={String(remaining)} tone="blue"/></View>
    <View style={s.monthCard}><Text style={s.sectionTitle}>ملخص الشهر</Text><View style={s.monthMain}><Text style={s.monthUnits}>{sim.units}</Text><Text style={s.monthUnitsLabel}>إجمالي الشرائح</Text></View><Text style={s.targetText}>الباقات المسجلة في التطبيق</Text><View style={s.packages}><Pack code="35" value={stats.p35}/><Pack code="58" value={stats.p58}/><Pack code="75" value={stats.p75}/><Pack code="104" value={stats.p104}/></View></View>
-   <View style={s.locationCard}><Text style={s.pin}>📍</Text><View style={{flex:1}}><Text style={s.smallLabel}>موقع اليوم</Text><Text style={s.location}>{daily.assigned_location??"سيتم تحديد الموقع تلقائيًا عند بداية الشفت"}</Text></View></View>
+   <Pressable style={s.updateCard} onPress={()=>void requestSmartAttendance().then(ok=>Alert.alert(ok?"التنبيهات الذكية جاهزة":"الصلاحيات غير مكتملة",ok?"سيتم تنبيهك عند الاقتراب من موقع العمل دون فتح الشفت تلقائيًا.":"اسمح بالموقع دائمًا والإشعارات من إعدادات الجهاز.")).catch(()=>Alert.alert("تعذر تفعيل التنبيهات","حاول مرة أخرى"))}><View style={{flex:1}}><Text style={s.updateTitle}>التنبيهات الذكية</Text><Text style={s.updateSub}>تفعيل التذكير عند الاقتراب من أي موقع معتمد خلال الدوام. يرسل للإدارة حدث اقتراب فقط دون إحداثيات.</Text></View><Text style={s.updateBtn}>تفعيل</Text></Pressable><View style={s.locationCard}><Text style={s.pin}>📍</Text><View style={{flex:1}}><Text style={s.smallLabel}>موقع اليوم</Text><Text style={s.location}>{daily.assigned_location??"سيتم تحديد الموقع تلقائيًا عند بداية الشفت"}</Text></View></View>
    {shiftStatus==="not_started"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={startShift}><Text style={s.primaryText}>{busy?"جاري تحديد موقعك…":"▶  بداية الشفت"}</Text><Text style={s.primaryHint}>يتم تحديد الموقع تلقائيًا والتحقق من نطاق 50 متر</Text></TouchableOpacity>}
    {shiftStatus==="open"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={endShift}><Text style={s.primaryText}>{busy?"جاري الحفظ…":"إنهاء الشفت"}</Text></TouchableOpacity>}
    {shiftStatus==="ended"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={()=>router.push("/sales")}><Text style={s.primaryText}>تسجيل / تعديل المبيعات</Text></TouchableOpacity>}
