@@ -1,6 +1,6 @@
 {
   "name": "target-sales",
-  "version": "1.6.8",
+  "version": "1.6.9",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
@@ -13,7 +13,8 @@
     "test:hotel-totals": "node scripts/test-hotel-totals.mjs",
     "test:update-policy": "node scripts/test-update-policy.mjs",
     "test:hotel-report": "node scripts/test-hotel-report.mjs",
-    "test:app-version": "node scripts/test-app-version.mjs"
+    "test:app-version": "node scripts/test-app-version.mjs && npm run test:shift-recovery",
+    "test:shift-recovery": "node scripts/test-shift-recovery.mjs"
   },
   "dependencies": {
     "expo": "~54.0.0",
