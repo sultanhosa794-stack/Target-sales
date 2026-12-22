@@ -1,13 +1,14 @@
 import {SafeAreaView} from "react-native-safe-area-context";
 import {theme} from "../lib/theme";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import * as Location from "expo-location";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { api, businessDate, getStoredProfile, logout, monthBounds, Profile } from "../lib/backend";
 import { cancelShiftReminders, prepareNotifications, scheduleEveningShiftReminders } from "../lib/notifications";
 import { checkForAppUpdate } from "../lib/updater";
 import {monthlySummary, type MonthlyOfficial} from "../lib/monthlySummary";
+import {createCheckoutLock,finishCheckout} from "../lib/shiftRecovery";
 
 type Daily={shift_status?:string|null;assigned_location?:string|null;package_35?:number|null;package_58?:number|null;package_75?:number|null;package_104?:number|null;total_units?:number|null;total_points?:number|null;sales_status?:string|null;work_date?:string|null};
 type Month={total_points?:number|null;eligible_target_points?:number|null;attended_days?:number|null};
@@ -16,15 +17,58 @@ type NotificationRow={id:string};
 export default function HomeScreen(){
  const router=useRouter();
  const [profile,setProfile]=useState<Profile|null>(null),[daily,setDaily]=useState<Daily>({}),[month,setMonth]=useState<Month>({}),[official,setOfficial]=useState<MonthlyOfficial|undefined>(undefined),[monthDays,setMonthDays]=useState<Daily[]>([]),[monthlyTarget,setMonthlyTarget]=useState(3300),[unread,setUnread]=useState(0),[updateAvailable,setUpdateAvailable]=useState(false),[loading,setLoading]=useState(true),[refreshing,setRefreshing]=useState(false),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false),[error,setError]=useState("");
- const load=useCallback(async(soft=false)=>{if(!soft)setLoading(true);setError("");try{const stored=await getStoredProfile();if(!stored)return router.replace("/");if(["system_admin","manager","viewer"].includes(stored.role))return router.replace("/admin");setProfile(stored);const date=businessDate(),mb=monthBounds();const [dailyRows,monthRows,days,configRows,notificationRows,reports]=await Promise.all([
-  api<Daily[]>(`/rest/v1/daily_operations?select=*&employee_id=eq.${stored.id}&work_date=eq.${date}&limit=1`),
-  api<Month[]>(`/rest/v1/monthly_performance?select=*&employee_id=eq.${stored.id}&year=eq.${mb.year}&month=eq.${mb.month}&limit=1`),
-  api<Daily[]>(`/rest/v1/daily_operations?select=work_date,shift_status,total_units,total_points,package_35,package_58,package_75,package_104,sales_status&employee_id=eq.${stored.id}&work_date=gte.${mb.start}&work_date=lte.${mb.end}&order=work_date.asc`),
-  api<{key:string;value:number}[]>("/rest/v1/app_config?select=key,value&key=eq.monthly_target_points"),
-  api<NotificationRow[]>(`/rest/v1/notifications?select=id&user_id=eq.${stored.id}&read_at=is.null&limit=99`),
-  api<MonthlyOfficial[]>(`/rest/v1/monthly_report_overrides?select=total_points,total_units,attended_days,absent_days,reported_percent,report_source&employee_id=eq.${stored.id}&year=eq.${mb.year}&month=eq.${mb.month}&limit=1`)
- ]);const row=dailyRows?.[0]??{};setDaily(row);setMonth(monthRows?.[0]??{});setOfficial(reports?.[0]);setMonthDays(days??[]);setUnread(notificationRows?.length??0);const target=Number(configRows?.[0]?.value??3300);setMonthlyTarget(Number.isFinite(target)?target:3300);try{await prepareNotifications();if((row.shift_status??"not_started")==="not_started")await scheduleEveningShiftReminders();else await cancelShiftReminders()}catch{}void checkForAppUpdate().then(u=>setUpdateAvailable(u.available)).catch(()=>undefined)}catch(e){setError(e instanceof Error?e.message:"تعذر تحميل البيانات")}finally{setLoading(false);setRefreshing(false)}},[router]);
- useEffect(()=>{load()},[load]);
+ const [verifiedDay,setVerifiedDay]=useState<string|null>(null);
+ const dayRead=useRef(0),loadRead=useRef(0),lock=useRef(createCheckoutLock());
+ const readDay=useCallback(async(employeeId:string,date:string)=>{
+  const request=++dayRead.current;
+  try{
+   const rows=await api<Daily[]>(`/rest/v1/daily_operations?select=*&employee_id=eq.${employeeId}&work_date=eq.${date}&limit=1`,{headers:{"Cache-Control":"no-cache, no-store"}});
+   const row=rows?.[0]??{work_date:date,shift_status:"not_started"};
+   if(row.work_date&&row.work_date!==date)throw new Error("تعذر التحقق من شفت اليوم.");
+   if(request===dayRead.current&&date===businessDate()){setDaily(row);setVerifiedDay(date)}
+   return row;
+  }catch(e){
+   if(request===dayRead.current)setVerifiedDay(null);
+   throw e;
+  }
+ },[]);
+ const load=useCallback(async(soft=false)=>{
+  const request=++loadRead.current;
+  if(!soft)setLoading(true);setError("");
+  try{
+   const stored=await getStoredProfile();if(!stored)return router.replace("/");if(["system_admin","manager","viewer"].includes(stored.role))return router.replace("/admin");
+   setProfile(stored);const date=businessDate(),mb=monthBounds();
+   // Refresh the shift separately: failure in a monthly or notification
+   // request must not leave the checkout button showing an old state.
+   const row=await readDay(stored.id,date);
+   const [monthRows,days,configRows,notificationRows,reports]=await Promise.all([
+    api<Month[]>(`/rest/v1/monthly_performance?select=*&employee_id=eq.${stored.id}&year=eq.${mb.year}&month=eq.${mb.month}&limit=1`),
+    api<Daily[]>(`/rest/v1/daily_operations?select=work_date,shift_status,total_units,total_points,package_35,package_58,package_75,package_104,sales_status&employee_id=eq.${stored.id}&work_date=gte.${mb.start}&work_date=lte.${mb.end}&order=work_date.asc`),
+    api<{key:string;value:number}[]>("/rest/v1/app_config?select=key,value&key=eq.monthly_target_points"),
+    api<NotificationRow[]>(`/rest/v1/notifications?select=id&user_id=eq.${stored.id}&read_at=is.null&limit=99`),
+    api<MonthlyOfficial[]>(`/rest/v1/monthly_report_overrides?select=total_points,total_units,attended_days,absent_days,reported_percent,report_source&employee_id=eq.${stored.id}&year=eq.${mb.year}&month=eq.${mb.month}&limit=1`)
+   ]);
+   if(request!==loadRead.current)return;
+   setMonth(monthRows?.[0]??{});setOfficial(reports?.[0]);setMonthDays(days??[]);setUnread(notificationRows?.length??0);
+   const target=Number(configRows?.[0]?.value??3300);setMonthlyTarget(Number.isFinite(target)?target:3300);
+   try{await prepareNotifications();if(request===loadRead.current&&!lock.current.isActive()){if((row.shift_status??"not_started")==="not_started")await scheduleEveningShiftReminders();else await cancelShiftReminders()}}catch{}
+   void checkForAppUpdate().then(u=>setUpdateAvailable(u.available)).catch(()=>undefined);
+  }catch(e){if(request===loadRead.current)setError(e instanceof Error?e.message:"تعذر تحميل البيانات")}
+  finally{if(request===loadRead.current){setLoading(false);setRefreshing(false)}}
+ },[router,readDay]);
+ useFocusEffect(useCallback(()=>{
+  void load(true);
+  const subscription=AppState.addEventListener("change",state=>{if(state==="active"&&!lock.current.isActive())void load(true)});
+  // Keep the current day fresh even when the app stays open after an
+  // administrator closes the shift. Only one lightweight read per minute.
+  let checking=false;
+  const timer=setInterval(async()=>{
+   if(AppState.currentState!=="active"||lock.current.isActive()||checking)return;
+   checking=true;
+   try{const stored=await getStoredProfile();if(stored?.role==="employee"&&!lock.current.isActive())await readDay(stored.id,businessDate())}catch{}finally{checking=false}
+  },60_000);
+  return()=>{subscription.remove();clearInterval(timer)};
+ },[load,readDay]));
  const getPosition=async()=>{const permission=await Location.requestForegroundPermissionsAsync();if(permission.status!=="granted")throw new Error("يجب السماح بالموقع لبدء الشفت");let pos=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
   for(let attempt=0;attempt<2 && (pos.coords.accuracy??Infinity)>35;attempt++){
    const retry=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
@@ -32,13 +76,39 @@ export default function HomeScreen(){
   }
   if((pos.coords.accuracy??Infinity)>50)throw new Error("دقة تحديد الموقع ضعيفة. انتقل لمكان مفتوح وفعّل الموقع الدقيق ثم حاول مرة أخرى.");
   return{latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy??null}};
- const startShift=async()=>{setBusy(true);try{const pos=await getPosition();const result=await api<any>("/rest/v1/rpc/start_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})});await cancelShiftReminders().catch(()=>undefined);Alert.alert("تم بدء الشفت",`${result?.location_name??"الموقع المعتمد"}\nالمسافة: ${result?.distance_m??0} م`);await load(true)}catch(e){Alert.alert("لم يبدأ الشفت",e instanceof Error?e.message:"تعذر بدء الشفت")}finally{setBusy(false)}};
- const endShift=async()=>{setBusy(true);try{const pos=await getPosition();const result=await api<any>("/rest/v1/rpc/end_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})});await cancelShiftReminders().catch(()=>undefined);await load(true);Alert.alert("تم إنهاء الشفت","هل قمت بتفعيل في فندق اليوم؟",[{text:"لا",style:"cancel"},{text:"نعم",onPress:()=>router.push("/hotels")}])}catch(e){Alert.alert("تعذر إنهاء الشفت",e instanceof Error?e.message:"حاول مرة أخرى")}finally{setBusy(false)}};
+ const startShift=async()=>{
+  if(!profile||!lock.current.tryAcquire())return;
+  setBusy(true);
+  try{
+   const date=businessDate(),current=await readDay(profile.id,date);
+   if((current.shift_status??"not_started")!=="not_started")throw new Error("حالة الشفت تغيّرت؛ تم تحديثها.");
+   const pos=await getPosition();
+   if(date!==businessDate())throw new Error("تغيّر يوم العمل. حاول مرة أخرى.");
+   const result=await api<any>("/rest/v1/rpc/start_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})});
+   await cancelShiftReminders().catch(()=>undefined);
+   Alert.alert("تم بدء الشفت",`${result?.location_name??"الموقع المعتمد"}\nالمسافة: ${result?.distance_m??0} م`);
+  }catch(e){Alert.alert("لم يبدأ الشفت",e instanceof Error?e.message:"تعذر بدء الشفت")}
+  finally{lock.current.release();setBusy(false);void load(true)}
+ };
+ const endShift=async()=>{
+  if(!profile||!lock.current.tryAcquire())return;
+  setBusy(true);
+  const date=businessDate();
+  try{
+   const result=await finishCheckout({day:date,currentDay:businessDate,read:()=>readDay(profile.id,date),position:getPosition,end:pos=>api<{status?:string}>("/rest/v1/rpc/end_my_shift",{method:"POST",body:JSON.stringify({p_latitude:pos.latitude,p_longitude:pos.longitude,p_accuracy_m:pos.accuracy})})});
+   // Invalidate any earlier reads before publishing the verified closed state.
+   ++dayRead.current;setDaily(old=>({...old,work_date:date,shift_status:"ended"}));setVerifiedDay(date);
+   await cancelShiftReminders().catch(()=>undefined);
+   if(result==="already_closed"){router.push("/sales")}
+   else Alert.alert("تم إنهاء الشفت","هل قمت بتفعيل في فندق اليوم؟",[{text:"لا، تسجيل المبيعات",onPress:()=>router.push("/sales")},{text:"نعم",onPress:()=>router.push("/hotels")}]);
+  }catch(e){Alert.alert("تعذر إنهاء الشفت",e instanceof Error?e.message:"تعذر التحقق من حالة الشفت. حدّث الشاشة وحاول مرة أخرى.")}
+  finally{lock.current.release();setBusy(false);void load(true)}
+ };
  const signOut=async()=>{await logout();router.replace("/")};
  const stats=useMemo(()=>{let present=0,absent=0,units=0,p35=0,p58=0,p75=0,p104=0;for(const d of monthDays){if(d.shift_status==="absent")absent++;else if(d.shift_status==="open"||d.shift_status==="ended")present++;units+=Number(d.total_units??0);p35+=Number(d.package_35??0);p58+=Number(d.package_58??0);p75+=Number(d.package_75??0);p104+=Number(d.package_104??0)}return{present,absent,units,p35,p58,p75,p104}},[monthDays]);
  if(loading||!profile)return <SafeAreaView style={[s.page,s.center]}><ActivityIndicator size="large" color="#168CFF"/><Text style={s.muted}>جاري تجهيز حسابك…</Text></SafeAreaView>;
  const mb=monthBounds(),sim=monthlySummary(monthDays,official,monthlyTarget/mb.days,businessDate());
- const shiftStatus=daily.shift_status??"not_started",monthPoints=official?sim.points:Number(month.total_points??0),eligibleTarget=official?sim.target:Number(month.eligible_target_points??0),remaining=Math.max(0,mb.days-sim.present-sim.absent),firstName=profile.full_name?.split(" ")[0]||"موظف";
+ const dayReady=verifiedDay===businessDate(),shiftStatus=dayReady?(daily.shift_status??"not_started"):"unknown",monthPoints=official?sim.points:Number(month.total_points??0),eligibleTarget=official?sim.target:Number(month.eligible_target_points??0),remaining=Math.max(0,mb.days-sim.present-sim.absent),firstName=profile.full_name?.split(" ")[0]||"موظف";
  return <SafeAreaView style={s.page}>
   <View style={s.header}><Pressable style={s.menuBtn} accessibilityRole="button" accessibilityLabel="فتح القائمة" onPress={()=>setMenu(true)}><Text style={s.menuIcon}>☰</Text></Pressable><View style={{flex:1}}><Text style={s.brand}>مبيعات الجنوبية</Text><Text style={s.brandSub}>واجهة الموظف</Text></View><Pressable style={s.bell} onPress={()=>router.push("/notifications")}><Text style={s.bellText}>🔔</Text>{unread>0&&<View style={s.badge}><Text style={s.badgeText}>{unread>9?"9+":unread}</Text></View>}</Pressable></View>
   <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl tintColor="#168CFF" refreshing={refreshing} onRefresh={()=>{setRefreshing(true);load(true)}}/>}>
@@ -49,9 +119,10 @@ export default function HomeScreen(){
    <View style={s.three}><Metric label="أيام الحضور" value={String(sim.present)} tone="green"/><Metric label="أيام الغياب" value={String(sim.absent)} tone="red"/><Metric label="الأيام المتبقية" value={String(remaining)} tone="blue"/></View>
    <View style={s.monthCard}><Text style={s.sectionTitle}>ملخص الشهر</Text><View style={s.monthMain}><Text style={s.monthUnits}>{sim.units}</Text><Text style={s.monthUnitsLabel}>إجمالي الشرائح</Text></View><Text style={s.targetText}>الباقات المسجلة في التطبيق</Text><View style={s.packages}><Pack code="35" value={stats.p35}/><Pack code="58" value={stats.p58}/><Pack code="75" value={stats.p75}/><Pack code="104" value={stats.p104}/></View></View>
    <View style={s.locationCard}><Text style={s.pin}>📍</Text><View style={{flex:1}}><Text style={s.smallLabel}>موقع اليوم</Text><Text style={s.location}>{daily.assigned_location??"سيتم تحديد الموقع تلقائيًا عند بداية الشفت"}</Text></View></View>
-   {shiftStatus==="not_started"&&<TouchableOpacity disabled={busy||!!error} style={[s.primary,(busy||!!error)&&{opacity:0.5}]} onPress={startShift}><Text style={s.primaryText}>{busy?"جاري تحديد موقعك…":"▶  بداية الشفت"}</Text><Text style={s.primaryHint}>يتم تحديد الموقع تلقائيًا والتحقق من نطاق 50 متر</Text></TouchableOpacity>}
-   {shiftStatus==="open"&&<TouchableOpacity disabled={busy||!!error} style={[s.primary,(busy||!!error)&&{opacity:0.5}]} onPress={endShift}><Text style={s.primaryText}>{busy?"جاري الحفظ…":"إنهاء الشفت"}</Text></TouchableOpacity>}
-   {shiftStatus==="ended"&&<TouchableOpacity style={s.primary} onPress={()=>router.push("/sales")}><Text style={s.primaryText}>تسجيل / تعديل المبيعات</Text></TouchableOpacity>}
+   {shiftStatus==="not_started"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={startShift}><Text style={s.primaryText}>{busy?"جاري تحديد موقعك…":"▶  بداية الشفت"}</Text><Text style={s.primaryHint}>يتم تحديد الموقع تلقائيًا والتحقق من نطاق 50 متر</Text></TouchableOpacity>}
+   {shiftStatus==="open"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={endShift}><Text style={s.primaryText}>{busy?"جاري الحفظ…":"إنهاء الشفت"}</Text></TouchableOpacity>}
+   {shiftStatus==="ended"&&<TouchableOpacity disabled={busy||!dayReady} style={[s.primary,(busy||!dayReady)&&{opacity:0.5}]} onPress={()=>router.push("/sales")}><Text style={s.primaryText}>تسجيل / تعديل المبيعات</Text></TouchableOpacity>}
+   {shiftStatus==="unknown"&&<TouchableOpacity disabled={busy} style={[s.primary,busy&&{opacity:0.5}]} onPress={()=>void load(true)}><Text style={s.primaryText}>تحديث حالة الشفت</Text></TouchableOpacity>}
    {shiftStatus==="absent"&&<View style={s.absent}><Text style={s.absentText}>غائب اليوم • لا يوجد تارجت لهذا اليوم</Text></View>}
    <View style={s.updateCard}><View><Text style={s.updateTitle}>تحديثات التطبيق</Text><Text style={s.updateSub}>{updateAvailable?"يوجد تحديث جديد متاح":"أنت تستخدم أحدث إصدار"}</Text></View><Pressable onPress={()=>router.push("/update")}><Text style={s.updateBtn}>عرض</Text></Pressable></View>
   </ScrollView>
